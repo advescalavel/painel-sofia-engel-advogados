@@ -50,8 +50,11 @@ Cada IA tem a sua Visão geral:
 - **Sucesso do Cliente** — resumo executivo na sequência
   Resultado → Qualidade → Diagnóstico → Risco → Ação:
   - KPIs separados em **No período** (atendimentos, taxa de resolução,
-    atendimentos críticos, falhas críticas da IA, clientes insatisfeitos) e **Agora** (riscos operacionais ativos: janela de 24h
-    encerrando + sem resposta há +1h);
+    atendimentos críticos, falhas críticas da IA, clientes insatisfeitos) e
+    **Agora · fila de conversas** (vem de `fila_operacao`, ver contrato abaixo):
+    conversas ativas, aguardando a equipe, tempo médio sem resposta (com a
+    mediana), sem resposta há +24 h (e +7 dias), clientes irritados ou
+    insatisfeitos (e risco alto) e casos críticos (e altos);
   - **Qualidade dos colaboradores** (bloco no topo, no lugar de "Evolução"):
     - *Média geral de avaliação por colaborador* — barras horizontais com a nota
       de 0 a 4 (2 casas), cor pela faixa gerencial, quantidade de avaliações ao
@@ -67,11 +70,22 @@ Cada IA tem a sua Visão geral:
       distribuição por faixa e o desempenho por critério da IA (a distribuição
       por faixa continua na aba **Qualidade da IA**; o pior critério da IA segue
       em "Onde agir").
-  - **Diagnóstico**: efetividade por tipo de atendimento (ou volume por tipo,
-    enquanto `nota_media` não vier) e motivos de transferência;
-  - **Riscos operacionais** (painel destacado): alertas por tipo e evolução
-    dos alertas;
-  - **Onde agir**: pontos de atenção derivados dos dados da tela.
+  - **Fila por colaborador** (substitui "Riscos operacionais" e "Onde agir",
+    inspirada no dashboard "Pós-venda — conversas ativas por colaborador"):
+    quadro com ativas, aguardando, tempo médio/mediano e maior espera, +24 h,
+    +7 dias, irritados, risco alto e críticos por pessoa (destaque em vermelho
+    para média ≥ 72 h, maior espera ≥ 7 dias e qualquer risco/crítico), linha
+    *Time* no rodapé, e barras do tempo médio sem resposta por colaborador;
+  - **Casos que pedem ação agora**: até 5 casos críticos/altos por
+    colaborador, com selo, cliente, horas sem retorno, sinais, trecho do
+    cliente e links para a Conversa e o Negócio no Bitrix24;
+  - **Diagnóstico da IA**: motivos de falha crítica, efetividade por tipo de
+    atendimento (ou volume por tipo) e motivos de transferência.
+  - Time exibido: Ana Bueno, Ana Manosso, Giovana Campêlo, Isabella Almeida,
+    Julia Lang, Juliana Miranda, Matheus Rodrigues e Rafaela Espósito
+    (`TIME_SUCESSO_CLIENTE` no `app.js` e no node `Montar SQL Métricas`; o match
+    é por id do Bitrix ou pelas grafias do nome). Quem recebe o relatório
+    diário é configurado à parte, no workflow do relatório.
   A composição das resoluções e a série em barras resolvidos x transferidos
   saíram da aba — os volumes seguem nos KPIs e no tooltip da linha.
 
@@ -182,6 +196,38 @@ eles a Visão geral cai no comportamento descrito entre parênteses.
   "tipos_atendimento": [{ "tipo": "…", "quantidade": 0, "nota_media": 0 }]  // sem nota: volume por tipo
 }
 ```
+
+### `fila_operacao` (métricas · só Sucesso do Cliente)
+
+Fila de conversas no momento da consulta (não depende do período). Escopo:
+conversas de Sucesso do Cliente **abertas** com mensagem nos últimos 30 dias.
+*Aguardando* = há mensagem do cliente depois da última resposta da equipe
+(humano ou IA, sem contar avisos automáticos); horas contadas desde a 1ª dessas
+mensagens. O trecho citado em "Respondendo a uma mensagem" é ignorado.
+Prioridade por pontos: risco alto (OAB, Procon, Reclame Aqui, trocar de
+advogado…) 40 · irritação/insatisfação 20 · espera 24 h = 5, 72 h = 15,
+7 dias = 20, 30 dias = 25 · 3+ mensagens sem resposta 5. Crítica ≥ 50,
+Alta ≥ 30, Média ≥ 15. Mesma regra da view opcional
+`vw_fila_sucesso_cliente_engel` e do relatório diário.
+
+```jsonc
+"fila_operacao": {
+  "gerado_em": "…", "janela_dias": 30,
+  "resumo": { "ativas": 0, "aguardando": 0, "media_horas_sem_resposta": 0, "mediana_horas_sem_resposta": 0,
+              "mais_24h": 0, "mais_168h": 0, "irritados": 0, "risco_alto": 0, "criticas": 0, "altas": 0, "medias": 0 },
+  "por_colaborador": [{ "colaborador": "Julia Lang", "ativas": 0, "aguardando": 0, "media_horas_sem_resposta": 0,
+              "mediana_horas_sem_resposta": 0, "maior_espera_horas": 0, "mais_24h": 0, "mais_168h": 0,
+              "irritados": 0, "risco_alto": 0, "criticas": 0, "altas": 0 }],
+  "prioridades": [{ "session_id": "…", "chat_id": "…", "deal_id": "…", "cliente": "…", "colaborador": "…",
+              "tipo_atendimento": "…", "prioridade": "critica|alta", "prioridade_pontos": 0, "aguardando": true,
+              "horas_sem_resposta": 0, "msgs_cliente_aguardando": 0, "risco_alto": false, "irritacao": true,
+              "insatisfacao": true, "trecho_evidencia": "…", "ultima_msg_cliente": "…", "ultima_msg_em": "…" }]
+}
+```
+
+Os números podem diferir do Bitrix: o painel conta pela tipologia gravada no
+Supabase e por sessões que o Supabase ainda vê abertas. Sem `fila_operacao` a
+seção mostra estado vazio.
 
 ### `colaboradores_qualidade` (métricas · só Sucesso do Cliente)
 
