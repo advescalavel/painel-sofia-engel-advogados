@@ -55,14 +55,28 @@ Cada IA tem a sua Visão geral:
     conversas ativas, aguardando a equipe, tempo médio sem resposta (com a
     mediana), sem resposta há +24 h (e +7 dias), clientes irritados ou
     insatisfeitos (e risco alto) e casos críticos (e altos);
-  - **Qualidade dos colaboradores** (bloco no topo, no lugar de "Evolução"):
-    - *Média geral de avaliação por colaborador* — barras horizontais com a nota
-      de 0 a 4 (2 casas), cor pela faixa gerencial, quantidade de avaliações ao
-      lado e a **média da equipe** como referência;
-    - *Média por critério e colaborador* — matriz colaborador × 6 critérios
+  - **Padrão visual e de clique da Visão geral (v5.1)** — todos os quadros
+    seguem a leitura do quadro da fila: tabela de números simples, rosa só no que
+    pede atenção (fila: +7 dias, risco alto, críticos; qualidade: faixa Crítica)
+    e **todo nome ou número clicável**, abrindo a aba Atendimentos com o filtro
+    correspondente (`data-drill`). Fila e prioridades ficam no bloco rosa
+    ("agora"); Qualidade e Diagnóstico, num bloco neutro (`vg-bloco--padrao`),
+    porque são do período;
+  - **Qualidade dos colaboradores**:
+    - *Média geral por colaborador* — tabela com avaliações, nota média (0–4,
+      2 casas), faixa gerencial (ponto de cor + rótulo) e o critério mais baixo da
+      pessoa; linha da **média da equipe** no rodapé. Avaliações e nota abrem os
+      atendimentos auditados da pessoa; o critério mais baixo abre os
+      atendimentos dela que não atenderam o critério;
+    - *Média por critério e colaborador* — tabela colaborador × 6 critérios
       (Objetividade, Simplicidade, Velocidade, Previsibilidade, Coerência do
-      atendimento, Checagem de entendimento), nota 0–100 por critério, cor pela
-      faixa; critério não aplicável aparece como "—", nunca como zero;
+      atendimento, Checagem de entendimento), nota 0–100, em destaque abaixo de
+      50; critério não aplicável aparece como "—", nunca como zero. Cada valor
+      abre os atendimentos da pessoa (ou do time, no rodapé) que não atenderam o
+      critério;
+    - *Diagnóstico da IA* — motivos de falha crítica, tipos de atendimento (com a
+      nota média da Sofia, quando houver) e motivos de transferência, cada um em
+      tabela com quantidade e % ; cada linha abre os atendimentos do motivo/tipo;
     - *Motivos de falha crítica* (da IA), que segue no bloco;
     - só colaboradores **humanos**; só avaliações da metodologia nova (0–4);
       segue todos os filtros da tela (ver contrato abaixo);
@@ -73,14 +87,15 @@ Cada IA tem a sua Visão geral:
   - **Fila por colaborador** (substitui "Riscos operacionais" e "Onde agir",
     inspirada no dashboard "Pós-venda — conversas ativas por colaborador"):
     quadro com ativas, aguardando, tempo médio/mediano e maior espera, +24 h,
-    +7 dias, irritados, risco alto e críticos por pessoa (destaque em vermelho
-    para média ≥ 72 h, maior espera ≥ 7 dias e qualquer risco/crítico), linha
-    *Time* no rodapé, e barras do tempo médio sem resposta por colaborador;
+    +7 dias, irritados, risco alto e críticos por pessoa (destaque em rosa só
+    para +7 dias, risco alto e críticos), linha *Time* no rodapé, e barras do
+    tempo médio sem resposta por colaborador (em destaque acima de 7 dias). Nome,
+    números, barras e os cards "Agora" abrem a aba Atendimentos com o filtro da
+    fila (ver o endpoint de atendimentos);
   - **Casos que pedem ação agora**: até 5 casos críticos/altos por
     colaborador, com selo, cliente, horas sem retorno, sinais, trecho do
-    cliente e links para a Conversa e o Negócio no Bitrix24;
-  - **Diagnóstico da IA**: motivos de falha crítica, efetividade por tipo de
-    atendimento (ou volume por tipo) e motivos de transferência.
+    cliente e links para a Conversa e o Negócio no Bitrix24; "ver todos" abre a
+    lista completa da pessoa na aba Atendimentos.
   - Time exibido: Ana Bueno, Ana Manosso, Giovana Campêlo, Isabella Almeida,
     Julia Lang, Juliana Miranda, Matheus Rodrigues e Rafaela Espósito
     (`TIME_SUCESSO_CLIENTE` no `app.js` e no node `Montar SQL Métricas`; o match
@@ -294,6 +309,20 @@ segue em 0–100**, sem alteração.
 Campos novos no item da lista (modo colaboradores e `avaliacao_colaborador`): `escala_score` e `aguardando_prazo`.
 
 ### `GET /painel-vigia-engel-atendimentos`
+
+**Filtro da fila de conversas (v5.1, só Sucesso do Cliente).** Os números do bloco
+"Agora" e do quadro por colaborador abrem a lista com `fila` e, quando é uma pessoa,
+`fila_colaborador` (nome do time). Valores de `fila`: `ativas`, `aguardando`,
+`mais_24h`, `mais_72h`, `mais_168h`, `irritados`, `risco_alto`, `critica`, `alta`,
+`critica_alta`. O endpoint lê `vw_fila_sucesso_cliente_engel` (mesma regra do bloco
+"Agora"), restringe ao time pelo responsável atual da conversa, **ignora o período**
+(é o estado do momento) e ordena pela espera, da maior para a menor; devolve
+`recorte: "fila_agora"` e, em cada item, `fila: { prioridade, aguardando,
+horas_sem_resposta, msgs_cliente_aguardando, risco_alto, irritacao, insatisfacao,
+trecho_evidencia, deal_id }`, que a coluna Sinais mostra como selos curtos (espera,
+prioridade, risco), com o trecho do cliente e o atalho para o negócio. O painel envia
+junto `status=todos` e `avaliado=todos`, para listar todas as conversas da fila, e
+mostra a pílula "Fila agora" — removê-la volta à lista normal.
 
 Query adicional: `limite`, `pagina`, `base_data` (`criacao` | `conclusao` — em
 qual data o período se apoia; só Sucesso do Cliente) e os sinais de auditoria
