@@ -83,10 +83,63 @@ window.VigiaDemo = (function () {
     }).sort(function (a, b) { return b[campoValor] - a[campoValor]; });
   }
 
+
+  // Time de Sucesso do Cliente exibido no painel (igual a TIME_SUCESSO_CLIENTE do app.js).
+  var TIME_DEMO = ['Ana Bueno', 'Ana Manosso', 'Giovana Campêlo', 'Isabella Almeida', 'Julia Lang', 'Juliana Miranda', 'Matheus Rodrigues', 'Rafaela Espósito'];
+
+  // Fila de conversas — mesmo formato de `fila_operacao` do endpoint de métricas. Fictício.
+  function filaOperacaoDemo(soNome) {
+    var r = rng('fila|' + new Date().toISOString().slice(0, 13));
+    var nomes = soNome ? [soNome] : TIME_DEMO;
+    var TRECHOS = [
+      ['Já mandei mensagem três vezes e ninguém responde. Vou abrir reclamação no Reclame Aqui.', true, true],
+      ['Isso é um absurdo, estou esperando retorno desde a semana passada.', false, true],
+      ['Se não tiver resposta hoje vou procurar outro advogado.', true, false],
+      ['Cadê a atualização do meu processo? Preciso saber da audiência.', false, true],
+      ['Boa tarde, gostaria de saber se já saiu a sentença do meu caso.', false, false]
+    ];
+    var prioridades = [];
+    var por = nomes.map(function (nome, i) {
+      var ativas = r(4, 90), aguardando = Math.round(ativas * r(30, 80) / 100);
+      var media = aguardando ? r(10, 190) : null;
+      var c = { colaborador: nome, ativas: ativas, aguardando: aguardando,
+        media_horas_sem_resposta: media, mediana_horas_sem_resposta: media == null ? null : Math.round(media * 0.7),
+        maior_espera_horas: media == null ? null : media + r(5, 400),
+        mais_24h: Math.round(aguardando * r(0, 60) / 100), mais_168h: Math.round(aguardando * r(0, 15) / 100),
+        irritados: r(0, 14), risco_alto: r(0, 2), criticas: 0, altas: 0 };
+      var n = r(0, 7);
+      for (var j = 0; j < n; j++) {
+        var t = TRECHOS[r(0, TRECHOS.length - 1)];
+        var horas = r(0, 4) === 0 ? null : r(20, 700);
+        var pontos = (t[1] ? 40 : 0) + (t[2] ? 20 : 0) + (horas == null ? 0 : horas >= 720 ? 25 : horas >= 168 ? 20 : horas >= 72 ? 15 : horas >= 24 ? 5 : 0) + (r(0, 2) === 0 ? 5 : 0);
+        if (pontos < 30) pontos = 30;
+        var prio = pontos >= 50 ? 'critica' : 'alta';
+        if (prio === 'critica') c.criticas++; else c.altas++;
+        prioridades.push({ session_id: String(370000 + i * 100 + j), chat_id: String(830000 + i * 100 + j), deal_id: r(0, 5) ? String(490000 + i * 100 + j) : null,
+          cliente: 'Cliente demonstração ' + (i * 10 + j + 1), colaborador: nome, tipo_atendimento: 'andamento_processual',
+          prioridade: prio, prioridade_pontos: pontos, aguardando: horas != null, horas_sem_resposta: horas,
+          msgs_cliente_aguardando: r(1, 4), risco_alto: t[1], irritacao: t[2], insatisfacao: false,
+          trecho_evidencia: t[1] || t[2] ? t[0] : null, ultima_msg_cliente: t[0] });
+      }
+      return c;
+    });
+    var soma = function (k) { return por.reduce(function (a, c) { return a + (c[k] || 0); }, 0); };
+    var ag = por.filter(function (c) { return c.aguardando; });
+    var media = ag.length ? Math.round(ag.reduce(function (a, c) { return a + c.media_horas_sem_resposta * c.aguardando; }, 0) / Math.max(1, soma('aguardando'))) : null;
+    return {
+      gerado_em: new Date().toISOString(), janela_dias: 30,
+      resumo: { ativas: soma('ativas'), aguardando: soma('aguardando'), media_horas_sem_resposta: media, mediana_horas_sem_resposta: media == null ? null : Math.round(media * 0.7),
+        mais_24h: soma('mais_24h'), mais_168h: soma('mais_168h'), irritados: soma('irritados'), risco_alto: soma('risco_alto'),
+        criticas: soma('criticas'), altas: soma('altas'), medias: r(20, 90) },
+      por_colaborador: por.sort(function (a, b) { return b.aguardando - a.aguardando; }),
+      prioridades: prioridades.sort(function (a, b) { return b.prioridade_pontos - a.prioridade_pontos; })
+    };
+  }
+
   // Qualidade dos colaboradores (Sucesso do Cliente) — mesmo formato de
   // `colaboradores_qualidade` do endpoint de métricas. Valores fictícios.
   function colaboradoresQualidadeDemo(r, soNome) {
-    var nomes = ['Ana Bueno', 'Isabella Almeida', 'Jackson Santos', 'Juliana Lopes Miranda', 'Marianna Martins', 'Matheus Lang', 'Matheus Rodrigues', 'Rafaela Espósito'];
+    var nomes = TIME_DEMO.slice();
     var pesos = { Objetividade: 15, Simplicidade: 10, Velocidade: 30, Previsibilidade: 15, 'Coerência do atendimento': 20, 'Checagem de entendimento': 10 };
     function mediaCrit(avals, base) {
       // algumas combinações não se aplicam: a média fica nula (nunca zero)
@@ -211,7 +264,10 @@ window.VigiaDemo = (function () {
       }
     };
 
-    if (agente === 'sucesso') base.colaboradores_qualidade = colaboradoresQualidadeDemo(r, opcoes && opcoes.colaboradorNome);
+    if (agente === 'sucesso') {
+      base.colaboradores_qualidade = colaboradoresQualidadeDemo(r, opcoes && opcoes.colaboradorNome);
+      base.fila_operacao = filaOperacaoDemo(opcoes && opcoes.colaboradorNome);
+    }
 
     if (agente === 'sdr' || agente === 'fechamento') {
       base.kpis.qualificacoes = qualificados;
