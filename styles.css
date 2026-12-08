@@ -1506,3 +1506,59 @@ button.vg-kpi:hover { border-color: var(--ae-border-strong); }
 .vg-prio__links a { font-weight: 600; color: var(--ae-pink-ink); text-decoration: none; }
 .vg-prio__links a:hover { text-decoration: underline; }
 .vg-prio__links span { color: var(--ae-text-faint); }
+
+/* =============================================================================
+   Padrão dos quadros da Visão geral (v5.1)
+   Mesma estrutura do bloco da fila, em tom neutro: o rosa fica reservado ao
+   que é "agora" (fila) e aos números que pedem atenção.
+   ========================================================================== */
+.vg-bloco--padrao {
+  padding: 14px 14px 16px;
+  border: 1px solid var(--ae-border);
+  border-radius: var(--ae-radius);
+  background: var(--ae-surface-2);
+}
+
+/* Número clicável: discreto em repouso, sublinhado ao passar o mouse. */
+.vg-num {
+  appearance: none; border: 0; background: transparent;
+  padding: 1px 4px; margin: -1px -4px;
+  font: inherit; color: inherit; cursor: pointer;
+  border-radius: 4px;
+}
+.vg-num:hover, .vg-num:focus-visible {
+  outline: none;
+  text-decoration: underline; text-underline-offset: 2px;
+  background: var(--ae-surface-2);
+}
+.vg-fila__num--alerta .vg-num:hover, .vg-fila__num--alerta .vg-num:focus-visible { background: var(--ae-pink-soft); }
+.vg-fila tbody tr:hover .vg-num:hover { background: var(--ae-surface); }
+
+/* Tabelas em cards estreitos (Diagnóstico, média geral). */
+.vg-fila--compacta { min-width: 0; }
+.vg-fila--compacta .vg-fila__nome { position: static; min-width: 0; font-weight: 500; }
+.vg-fila--compacta .vg-fila__pessoa { font-weight: 500; white-space: normal; }
+.vg-fila .vg-fila__txt { padding: 7px 8px; text-align: left; }
+.vg-fila thead th.vg-fila__txt { text-align: left; }
+.vg-fila__num--nd { color: var(--ae-text-faint); }
+.vg-fila__num--pouco { font-style: italic; opacity: .75; }
+.vg-fila__linha--pouco > * { opacity: .7; }
+.vg-fila .vg-fila__nome small { display: block; font-size: 11px; font-weight: 400; color: var(--ae-text-faint); }
+.vg-fila tfoot .vg-fila__nome { font-weight: 700; }
+
+/* Faixa gerencial: ponto de cor + rótulo, sem preencher a célula. */
+.vg-faixa { display: inline-flex; align-items: center; gap: 6px; color: var(--ae-text-soft); white-space: nowrap; }
+.vg-faixa i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+
+.vg-quadro-legenda { margin: 0 0 8px; }
+.vg-quadro-legenda__alerta { color: var(--ae-pink-ink); font-weight: 700; }
+
+/* Destaque de colaborador também nos quadros. */
+.tem-destaque .vg-quadro tbody tr:not(.is-destaque) > * { opacity: .35; }
+.vg-quadro tbody tr.is-destaque > th { background: var(--ae-pink-soft); }
+
+/* Pílula do filtro da fila (aba Atendimentos). */
+.vg-pilula--agora { border-color: var(--ae-pink-line); }
+
+/* Selos curtos da fila na lista de atendimentos: uma linha cada. */
+.vg-sinais .ae-badge { white-space: nowrap; }
