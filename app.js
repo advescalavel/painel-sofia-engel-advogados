@@ -141,6 +141,9 @@ const estado = {
   filtroMotivoTransferencia: null,
   // Faixa de nota vinda do drill-down da Visão geral: { rotulo, min, max }.
   filtroFaixa: null,
+  // Fila de conversas vinda do drill-down do bloco "Agora": { tipo, colaborador }.
+  // Independe do período (é o estado do momento) — ver ROTULOS_FILA.
+  filtroFila: null,
   pagina: 1,
   limite: 25,
   dados: null,
@@ -792,6 +795,57 @@ function ocultarBlocosVazios(container) {
   });
 }
 
+// -----------------------------------------------------------------------------
+// Padrão dos quadros da Visão geral: tabela de números simples (mesma leitura do
+// quadro da fila), destaque em rosa só onde pede atenção, e cada nome ou número
+// clicável — abre a aba Atendimentos com o filtro correspondente (data-drill).
+// -----------------------------------------------------------------------------
+const ROTULOS_FILA = {
+  ativas: 'Conversas ativas',
+  aguardando: 'Aguardando a equipe',
+  mais_24h: 'Sem resposta há +24 h',
+  mais_72h: 'Sem resposta há +72 h',
+  mais_168h: 'Sem resposta há +7 dias',
+  irritados: 'Irritados ou insatisfeitos',
+  risco_alto: 'Risco alto',
+  critica: 'Casos críticos',
+  alta: 'Prioridade alta',
+  critica_alta: 'Críticos e prioridade alta'
+};
+
+// Número clicável dentro de uma célula de tabela.
+function numDrill(texto, patch, titulo) {
+  return `<button class="vg-num" type="button" ${drillAttr(patch)} title="${escapeHtml(titulo || 'ver na aba Atendimentos')}">${texto}</button>`;
+}
+
+// Tabela de itens (motivo/tipo) com colunas numéricas. Esconde o card quando não há dados.
+//   op = { rotulo, campo, drill: item => patch, colunas: [{ titulo, valor: item => n|null, formato, alerta: n => bool, semClique }] }
+function tabelaDrill(id, lista, op) {
+  const el = typeof id === 'string' ? $(id) : id;
+  if (!el) return;
+  const card = el.closest('.vg-card');
+  const itens = (lista || []).filter(d => d && d[op.campo] != null && String(d[op.campo]).trim() !== '');
+  if (!itens.length) { if (card) card.hidden = true; el.innerHTML = ''; return; }
+  if (card) card.hidden = false;
+  const linha = (d) => {
+    const nome = String(d[op.campo]);
+    const patch = op.drill(d);
+    const titulo = 'ver os atendimentos de “' + nome + '” na aba Atendimentos';
+    const cels = op.colunas.map(c => {
+      const v = c.valor(d);
+      if (v == null) return '<td class="vg-fila__num vg-fila__num--nd">—</td>';
+      const txt = c.formato ? c.formato(v) : nf.format(Math.round(v));
+      const alerta = c.alerta && c.alerta(v) && v > 0;
+      return `<td class="vg-fila__num${alerta ? ' vg-fila__num--alerta' : ''}">${c.semClique ? txt : numDrill(txt, patch, titulo)}</td>`;
+    }).join('');
+    return `<tr><th scope="row" class="vg-fila__nome"><button class="vg-fila__pessoa" type="button" ${drillAttr(patch)} title="${escapeHtml(titulo)}">${escapeHtml(nome)} <span aria-hidden="true">↗</span></button></th>${cels}</tr>`;
+  };
+  el.innerHTML = `<div class="vg-matriz-wrap"><table class="vg-fila vg-fila--compacta">
+    <thead><tr><th scope="col" class="vg-fila__nome">${escapeHtml(op.rotulo)}</th>${op.colunas.map(c => `<th scope="col">${escapeHtml(c.titulo)}</th>`).join('')}</tr></thead>
+    <tbody>${itens.map(linha).join('')}</tbody>
+  </table></div>`;
+}
+
 function pintarVisaoSucesso(dados) {
   const k = dados.kpis || {};
 
@@ -854,34 +908,40 @@ function pintarVisaoSucesso(dados) {
   const cardsAgora = fila ? [
     cardKpi({
       rotulo: 'Conversas ativas',
+      drill: { fila: 'ativas', filaColaborador: estado.colaboradorNome || undefined },
       valor: nf.format(num(r.ativas)),
       apoio: 'abertas e com mensagem nos últimos ' + nf.format(num(fila.janela_dias) || 30) + ' dias'
     }),
     cardKpi({
       rotulo: 'Aguardando a equipe',
+      drill: { fila: 'aguardando', filaColaborador: estado.colaboradorNome || undefined },
       valor: nf.format(num(r.aguardando)),
       alerta: num(r.aguardando) > 0,
       apoio: num(r.ativas) ? nf1.format(pct(num(r.aguardando), num(r.ativas))) + '% das ativas · última mensagem é do cliente' : 'última mensagem é do cliente'
     }),
     cardKpi({
       rotulo: 'Tempo médio sem resposta',
+      drill: { fila: 'aguardando', filaColaborador: estado.colaboradorNome || undefined },
       valor: h(r.media_horas_sem_resposta),
       apoio: 'mediana ' + h(r.mediana_horas_sem_resposta) + ' · horas corridas'
     }),
     cardKpi({
       rotulo: 'Sem resposta há +24 h',
+      drill: { fila: 'mais_24h', filaColaborador: estado.colaboradorNome || undefined },
       valor: nf.format(num(r.mais_24h)),
       alerta: num(r.mais_24h) > 0,
       apoio: nf.format(num(r.mais_168h)) + ' há mais de 7 dias'
     }),
     cardKpi({
       rotulo: 'Clientes irritados ou insatisfeitos',
+      drill: { fila: 'irritados', filaColaborador: estado.colaboradorNome || undefined },
       valor: nf.format(num(r.irritados)),
       alerta: num(r.irritados) > 0,
       apoio: plural(num(r.risco_alto), 'com risco alto', 'com risco alto') + ' (OAB, Procon, Reclame Aqui…)'
     }),
     cardKpi({
       rotulo: 'Casos críticos',
+      drill: { fila: 'critica', filaColaborador: estado.colaboradorNome || undefined },
       valor: nf.format(num(r.criticas)),
       alerta: num(r.criticas) > 0,
       apoio: '+ ' + plural(num(r.altas), 'de prioridade alta', 'de prioridade alta')
@@ -908,48 +968,57 @@ function pintarVisaoSucesso(dados) {
 
   $('graficos-visao').className = 'vg-graficos vg-graficos--blocos';
   $('graficos-visao').innerHTML =
-    blocoVisao('fila', 'Fila agora, por colaborador', 'quem tem cliente esperando e há quanto tempo — clique no nome para abrir os atendimentos auditados da pessoa',
+    blocoVisao('fila', 'Fila agora, por colaborador', 'quem tem cliente esperando e há quanto tempo — clique em um nome ou número para abrir essas conversas na aba Atendimentos',
       cardGrafico('g-fila-quadro', 'Quadro por colaborador', 'conversas ativas do time; horas corridas desde a 1ª mensagem do cliente ainda sem resposta', true) +
-      cardGrafico('g-fila-tempo', 'Tempo médio sem resposta', 'média em horas das conversas aguardando a equipe, com a quantidade ao lado', true),
+      cardGrafico('g-fila-tempo', 'Tempo médio sem resposta', 'média em horas das conversas aguardando a equipe, com a quantidade ao lado; em destaque acima de 7 dias', true),
       'vg-bloco--risco', 'agora') +
-    blocoVisao('prioridades', 'O que priorizar', 'casos críticos e de prioridade alta de cada colaborador, com o trecho do cliente que gerou o alerta e os atalhos para o Bitrix24',
+    blocoVisao('prioridades', 'O que priorizar', 'casos críticos e de prioridade alta de cada colaborador, com o trecho do cliente que gerou o alerta e os atalhos para o Bitrix24 — “ver todos” abre a lista completa na aba Atendimentos',
       '<div class="vg-card vg-card--largo"><div id="g-prioridades"></div></div>', 'vg-bloco--risco', 'agora') +
-    blocoVisao('qualidade', 'Qualidade', 'como cada colaborador do time de Sucesso do Cliente se sai no geral e em cada critério — só humanos, metodologia nova (nota de 0 a 4)',
-      cardGrafico('g-colab-media', 'Média geral de avaliação por colaborador', 'nota de 0 a 4; a cor segue a faixa gerencial. Clique no nome para destacar; ↗ abre os atendimentos auditados da pessoa', true) +
-      cardGrafico('g-colab-criterios', 'Média por critério e colaborador', 'nota de 0 a 100 em cada critério — critério não aplicável aparece como “—”, nunca como zero', true)) +
-    blocoVisao('diagnostico', 'Diagnóstico da IA', 'onde a Sofia erra ou transfere — no período',
-      cardGrafico('g-falhas', 'Motivos de falha crítica', 'quantidade por motivo') +
-      cardGrafico('g-tipos', temNotaTipo ? 'Efetividade por tipo de atendimento' : 'Tipos de atendimento',
-        temNotaTipo ? 'nota média por tipo, do pior para o melhor, com o volume ao lado' : 'andamento processual, dúvidas gerais e golpe do falso advogado') +
-      cardGrafico('g-transferencia', 'Motivos de transferência', 'quantidade por motivo'));
+    blocoVisao('qualidade', 'Qualidade', 'como cada colaborador do time de Sucesso do Cliente se sai no geral e em cada critério — só humanos, metodologia nova (nota de 0 a 4) · no período. Clique em um número para abrir os atendimentos na aba Atendimentos',
+      cardGrafico('g-colab-media', 'Média geral por colaborador', 'nota de 0 a 4, com a faixa gerencial e o critério mais baixo de cada pessoa', true) +
+      cardGrafico('g-colab-criterios', 'Média por critério e colaborador', 'nota de 0 a 100 — o clique abre os atendimentos da pessoa que não atenderam o critério; “—” = critério não aplicável, nunca zero', true),
+      'vg-bloco--padrao', 'período') +
+    blocoVisao('diagnostico', 'Diagnóstico da IA', 'onde a Sofia erra ou transfere — no período. Clique em uma linha para abrir esses atendimentos na aba Atendimentos',
+      cardGrafico('g-falhas', 'Motivos de falha crítica', 'atendimentos por motivo') +
+      cardGrafico('g-tipos', 'Tipos de atendimento',
+        temNotaTipo ? 'volume e nota média da Sofia por tipo, do pior para o melhor' : 'volume por tipo de atendimento') +
+      cardGrafico('g-transferencia', 'Motivos de transferência', 'transferências por motivo'),
+      'vg-bloco--padrao', 'período');
 
   pintarFila(fila);
   pintarQualidadeColaboradores(colabQ, infoColab);
 
-  graficoBarrasH('g-falhas', falhaLista, 'motivo', 'quantidade', {
-    cor: 'var(--ae-serie-7)',
-    aoClicarItem: (d) => irParaAtendimentos({ motivoFalha: d.motivo })
+  const totalFalhas = somaCampo(falhaLista, 'quantidade');
+  tabelaDrill('g-falhas', falhaLista.slice().sort((a, b) => num(b.quantidade) - num(a.quantidade)), {
+    rotulo: 'Motivo', campo: 'motivo',
+    drill: d => ({ motivoFalha: d.motivo }),
+    colunas: [
+      { titulo: 'Atendimentos', valor: d => num(d.quantidade) },
+      { titulo: '% das falhas', valor: d => pct(num(d.quantidade), totalFalhas), formato: v => nf1.format(v) + '%', semClique: true }
+    ]
   });
-  if (temNotaTipo) {
-    graficoBarrasH('g-tipos', tipos, 'tipo', 'nota_media', {
-      ignorarNulos: true,
-      ordemCrescente: true,
-      max: 100,
-      formatador: v => nf.format(Math.round(v)),
-      campoSecundario: 'quantidade',
-      formatadorSecundario: v => nf.format(num(v)) + ' atend.',
-      corPorValor: v => v < LIMITE_CRITERIO_OK ? 'var(--vg-faixa-critico)' : 'var(--ae-serie-4)',
-      aoClicarItem: (d) => irParaAtendimentos({ tipoAtendimento: d.tipo })
-    });
-  } else {
-    graficoBarrasH('g-tipos', tipos, 'tipo', 'quantidade', {
-      cor: 'var(--ae-serie-4)',
-      aoClicarItem: (d) => irParaAtendimentos({ tipoAtendimento: d.tipo })
-    });
-  }
-  graficoBarrasH('g-transferencia', dados.motivos_transferencia, 'motivo', 'quantidade', {
-    cor: 'var(--ae-serie-3)',
-    aoClicarItem: (d) => irParaAtendimentos({ motivoTransferencia: d.motivo })
+  const totalTipos = somaCampo(tipos, 'quantidade');
+  const colunasTipo = [
+    { titulo: 'Atendimentos', valor: d => num(d.quantidade) },
+    { titulo: '% do total', valor: d => pct(num(d.quantidade), totalTipos), formato: v => nf1.format(v) + '%', semClique: true }
+  ];
+  if (temNotaTipo) colunasTipo.push({ titulo: 'Nota média da Sofia', valor: d => d.nota_media == null ? null : num(d.nota_media), alerta: v => v < LIMITE_CRITERIO_OK });
+  tabelaDrill('g-tipos', tipos.slice().sort(temNotaTipo
+    ? (a, b) => (a.nota_media == null) - (b.nota_media == null) || num(a.nota_media) - num(b.nota_media)
+    : (a, b) => num(b.quantidade) - num(a.quantidade)), {
+    rotulo: 'Tipo', campo: 'tipo',
+    drill: d => ({ tipoAtendimento: d.tipo }),
+    colunas: colunasTipo
+  });
+  const transf = dados.motivos_transferencia || [];
+  const totalTransf = somaCampo(transf, 'quantidade');
+  tabelaDrill('g-transferencia', transf.slice().sort((a, b) => num(b.quantidade) - num(a.quantidade)), {
+    rotulo: 'Motivo', campo: 'motivo',
+    drill: d => ({ motivoTransferencia: d.motivo }),
+    colunas: [
+      { titulo: 'Transferências', valor: d => num(d.quantidade) },
+      { titulo: '% do total', valor: d => pct(num(d.quantidade), totalTransf), formato: v => nf1.format(v) + '%', semClique: true }
+    ]
   });
 
   ocultarBlocosVazios($('graficos-visao'));
@@ -993,7 +1062,14 @@ function pintarFila(fila) {
   }
 
   const lista = (fila.por_colaborador || []).filter(c => nomeDoTime(c.colaborador));
-  const cel = (v, alerta) => `<td class="vg-fila__num${alerta && num(v) > 0 ? ' vg-fila__num--alerta' : ''}">${v == null ? '—' : nf.format(Math.round(num(v)))}</td>`;
+  // Célula numérica; com `tipo`, o número abre a aba Atendimentos filtrada por esse recorte da fila.
+  const cel = (v, alerta, tipo, colab) => {
+    const txt = v == null ? '—' : nf.format(Math.round(num(v)));
+    const cls = 'vg-fila__num' + (alerta && num(v) > 0 ? ' vg-fila__num--alerta' : '');
+    if (!tipo || v == null || num(v) === 0) return `<td class="${cls}">${txt}</td>`;
+    const titulo = 'ver ' + ROTULOS_FILA[tipo].toLowerCase() + (colab ? ' — ' + colab : ' — time') + ' na aba Atendimentos';
+    return `<td class="${cls}">${numDrill(txt, { fila: tipo, filaColaborador: colab || undefined }, titulo)}</td>`;
+  };
   const soma = (campo) => lista.reduce((a, c) => a + num(c[campo]), 0);
   if (!lista.length) {
     elQuadro.innerHTML = blocoVazio('Nenhuma conversa ativa', 'O time não tem conversas abertas com mensagem nos últimos 30 dias.');
@@ -1002,20 +1078,20 @@ function pintarFila(fila) {
       <thead><tr>
         <th scope="col" class="vg-fila__nome">Colaborador</th>
         <th scope="col">Ativas</th><th scope="col">Aguardando</th>
-        <th scope="col" title="média das horas sem resposta das conversas aguardando; em destaque a partir de 72 h">Média sem resposta (h)</th>
+        <th scope="col" title="média das horas sem resposta das conversas aguardando">Média sem resposta (h)</th>
         <th scope="col">Maior espera (h)</th><th scope="col">+24 h</th><th scope="col">+7 dias</th>
         <th scope="col" title="insatisfação detectada pela Supervisora ou termos de irritação na mensagem do cliente">Irritados</th>
         <th scope="col" title="OAB, Procon, Reclame Aqui, consumidor.gov, troca de advogado">Risco alto</th>
         <th scope="col">Críticos</th><th scope="col">Alta</th>
       </tr></thead>
       <tbody>${lista.map(c => `<tr>
-        <th scope="row" class="vg-fila__nome"><button class="vg-fila__pessoa" type="button" data-ver-atend="${escapeHtml(c.colaborador)}" title="ver os atendimentos auditados de ${escapeHtml(c.colaborador)}">${escapeHtml(c.colaborador)} <span aria-hidden="true">↗</span></button></th>
-        ${cel(c.ativas)}${cel(c.aguardando)}${cel(c.media_horas_sem_resposta, num(c.media_horas_sem_resposta) >= 72)}${cel(c.maior_espera_horas, num(c.maior_espera_horas) >= 168)}
-        ${cel(c.mais_24h)}${cel(c.mais_168h, true)}${cel(c.irritados)}${cel(c.risco_alto, true)}${cel(c.criticas, true)}${cel(c.altas)}
+        <th scope="row" class="vg-fila__nome"><button class="vg-fila__pessoa" type="button" ${drillAttr({ fila: 'ativas', filaColaborador: c.colaborador })} title="ver as conversas ativas de ${escapeHtml(c.colaborador)} na aba Atendimentos">${escapeHtml(c.colaborador)} <span aria-hidden="true">↗</span></button></th>
+        ${cel(c.ativas, false, 'ativas', c.colaborador)}${cel(c.aguardando, false, 'aguardando', c.colaborador)}${cel(c.media_horas_sem_resposta, false, 'aguardando', c.colaborador)}${cel(c.maior_espera_horas, false, 'aguardando', c.colaborador)}
+        ${cel(c.mais_24h, false, 'mais_24h', c.colaborador)}${cel(c.mais_168h, true, 'mais_168h', c.colaborador)}${cel(c.irritados, false, 'irritados', c.colaborador)}${cel(c.risco_alto, true, 'risco_alto', c.colaborador)}${cel(c.criticas, true, 'critica', c.colaborador)}${cel(c.altas, false, 'alta', c.colaborador)}
       </tr>`).join('')}</tbody>
       ${lista.length > 1 ? `<tfoot><tr><th scope="row" class="vg-fila__nome">Time</th>
-        ${cel(soma('ativas'))}${cel(soma('aguardando'))}${cel(fila.resumo && fila.resumo.media_horas_sem_resposta)}<td class="vg-fila__num">—</td>
-        ${cel(soma('mais_24h'))}${cel(soma('mais_168h'))}${cel(soma('irritados'))}${cel(soma('risco_alto'))}${cel(soma('criticas'))}${cel(soma('altas'))}</tr></tfoot>` : ''}
+        ${cel(soma('ativas'), false, 'ativas')}${cel(soma('aguardando'), false, 'aguardando')}${cel(fila.resumo && fila.resumo.media_horas_sem_resposta, false, 'aguardando')}<td class="vg-fila__num">—</td>
+        ${cel(soma('mais_24h'), false, 'mais_24h')}${cel(soma('mais_168h'), false, 'mais_168h')}${cel(soma('irritados'), false, 'irritados')}${cel(soma('risco_alto'), false, 'risco_alto')}${cel(soma('criticas'), false, 'critica')}${cel(soma('altas'), false, 'alta')}</tr></tfoot>` : ''}
     </table></div>
     <p class="vg-card__apoio vg-nota-rodape">Fonte: conversas de Sucesso do Cliente abertas no Supabase com mensagem nos últimos 30 dias. Avisos automáticos (“irei cuidar do seu atendimento”, encerramento) não contam como resposta. Os números podem diferir do Contact Center do Bitrix24, que considera o status da conversa e o funil do negócio.</p>`;
   }
@@ -1025,9 +1101,9 @@ function pintarFila(fila) {
     formatador: v => nf.format(Math.round(v)) + ' h',
     campoSecundario: 'aguardando',
     formatadorSecundario: v => nf.format(num(v)) + ' aguardando',
-    corPorValor: v => v >= 168 ? 'var(--vg-faixa-critico)' : v >= 24 ? 'var(--vg-faixa-regular)' : 'var(--ae-serie-4)',
+    corPorValor: v => v >= 168 ? 'var(--vg-faixa-critico)' : 'var(--ae-serie-4)',
     mensagemVazio: ['Ninguém aguardando resposta', 'Nenhuma conversa do time está com a última mensagem do cliente.'],
-    aoClicarItem: (d) => verAtendimentosDoColaborador(d.colaborador)
+    aoClicarItem: (d) => irParaAtendimentos({ fila: 'aguardando', filaColaborador: d.colaborador })
   });
 
   // ---- O que priorizar: até 5 casos por colaborador, na ordem do quadro ----
@@ -1064,9 +1140,10 @@ function pintarFila(fila) {
     const itens = grupos[n];
     const crit = itens.filter(p => p.prioridade === 'critica').length;
     return `<section class="vg-prio-grupo">
-      <header><b>${escapeHtml(n)}</b><span>${crit ? plural(crit, 'crítico', 'críticos') + ' · ' : ''}${plural(itens.length - crit, 'alta', 'altas')}</span></header>
+      <header><b>${escapeHtml(n)}</b><span>${crit ? plural(crit, 'crítico', 'críticos') + ' · ' : ''}${plural(itens.length - crit, 'alta', 'altas')}
+        · <button class="vg-link" type="button" ${drillAttr({ fila: 'critica_alta', filaColaborador: n })} title="abrir os casos críticos e de prioridade alta de ${escapeHtml(n)} na aba Atendimentos">ver todos →</button></span></header>
       <ol>${itens.slice(0, PRIORIDADES_POR_COLABORADOR).map(caso).join('')}</ol>
-      ${itens.length > PRIORIDADES_POR_COLABORADOR ? `<p class="vg-card__apoio">+ ${plural(itens.length - PRIORIDADES_POR_COLABORADOR, 'outro caso', 'outros casos')} — a lista mostra os ${PRIORIDADES_POR_COLABORADOR} de maior prioridade</p>` : ''}
+      ${itens.length > PRIORIDADES_POR_COLABORADOR ? `<p class="vg-card__apoio">+ ${plural(itens.length - PRIORIDADES_POR_COLABORADOR, 'outro caso', 'outros casos')} — a lista mostra os ${PRIORIDADES_POR_COLABORADOR} de maior prioridade; “ver todos” abre a lista completa</p>` : ''}
     </section>`;
   }).join('') + '</div>' +
   '<p class="vg-card__apoio vg-nota-rodape">Sinais por palavra-chave na mensagem do cliente (OAB, Procon, Reclame Aqui, consumidor.gov, troca de advogado; descaso, absurdo, “ninguém responde”…) e insatisfação detectada pela Supervisora. Confira sempre o trecho antes de agir.</p>';
@@ -1174,44 +1251,69 @@ function pintarQualidadeColaboradores(q, info) {
   const rodape = info.notaFora ? `<p class="vg-card__apoio vg-nota-rodape">${escapeHtml(info.notaFora)} — não entram nas médias.</p>` : '';
   const pouco = info.lista.some(c => num(c.avaliacoes) < MIN_AVALIACOES_COLABORADOR);
 
-  // ---- Gráfico 1: média geral por colaborador (barras horizontais, nota 0-4) ----
-  const linha = (rotulo, c, equipe) => {
+  // Quadros no padrão da fila: números simples; em rosa só a faixa Crítica
+  // (< 50% da nota máxima). Cada número abre os atendimentos na aba Atendimentos.
+  const nomes = info.nomesCriterios.length ? info.nomesCriterios : ((info.lista[0] && info.lista[0].criterios) || []).map(c => c.criterio);
+  const LIMITE_DESTAQUE = FAIXAS_CLASSIFICACAO.find(f => f.chave === 'regular').min; // 50
+  const abaixo = (p) => p < LIMITE_DESTAQUE;
+  const criteriosValidos = (c) => (c.criterios || []).filter(x => x.media != null && num(x.quantidade) > 0);
+  const notaEscala = (v) => nf2.format(v * ESCALA_NOVA_COLABORADOR / 100);
+  const legenda = `<p class="vg-card__apoio vg-quadro-legenda">Faixas: Excelente ≥ ${notaEscala(85)} · Bom ≥ ${notaEscala(70)} · Regular ≥ ${notaEscala(50)} · Crítico &lt; ${notaEscala(50)} (de 4). <span class="vg-quadro-legenda__alerta">Em destaque</span>: faixa Crítica.</p>`;
+
+  // ---- Quadro 1: média geral por colaborador ----
+  const faixaCel = (f) => `<td class="vg-fila__txt"><span class="vg-faixa"><i style="background:${f.cor}"></i>${escapeHtml(f.rotulo)}</span></td>`;
+  const linha1 = (c, equipe) => {
     const valor = num(c.media_nota);
     const p = pctDaNota(valor, ESCALA_NOVA_COLABORADOR);
     const faixa = faixaDePct(p);
     const poucas = !equipe && num(c.avaliacoes) < MIN_AVALIACOES_COLABORADOR;
-    return `<div class="vg-barras__linha${equipe ? ' vg-barras__linha--equipe' : ''}${poucas ? ' vg-barras__linha--pouco' : ''}${!equipe && dest === rotulo ? ' is-destaque' : ''}" role="listitem"
-        title="${escapeHtml(rotulo)}: ${nf2.format(valor)} de 4 · ${escapeHtml(faixa.rotulo)} · ${nf.format(num(c.avaliacoes))} avaliações${poucas ? ' (poucas avaliações)' : ''}">
-      <span class="vg-barras__rotulo vg-colab-rotulo">${equipe ? escapeHtml(rotulo) : celulaNomeColaborador(rotulo)}</span>
-      <span class="vg-barras__trilha"><i class="vg-barras__preenchido" style="width:${p}%;background:${faixa.cor}"></i></span>
-      <span class="vg-barras__valor">${nf2.format(valor)} <span class="vg-comp__pct">${nf.format(num(c.avaliacoes))} aval.</span></span>
-    </div>`;
+    const patchPessoa = equipe ? null : { colaborador: c.colaborador };
+    const piorItem = criteriosValidos(c).sort((a, b) => num(a.media) - num(b.media))[0];
+    const tituloPessoa = equipe ? '' : 'ver os atendimentos auditados de ' + c.colaborador + ' na aba Atendimentos';
+    const avaliacoes = nf.format(num(c.avaliacoes));
+    const nota = nf2.format(valor);
+    let pior = '<td class="vg-fila__txt vg-fila__num--nd">—</td>';
+    if (piorItem) {
+      const pv = num(piorItem.media);
+      const texto = `${escapeHtml(piorItem.criterio)} · ${nf.format(Math.round(pv))}`;
+      const patchCrit = Object.assign({ criterio: piorItem.criterio, criterioComponente: 'humano' }, patchPessoa || {});
+      pior = `<td class="vg-fila__txt${abaixo(pv) ? ' vg-fila__num--alerta' : ''}">${numDrill(texto, patchCrit, 'ver os atendimentos ' + (equipe ? 'do time' : 'de ' + c.colaborador) + ' que não atenderam ' + piorItem.criterio)}</td>`;
+    }
+    return `<tr class="${!equipe && dest === c.colaborador ? 'is-destaque' : ''}${poucas ? ' vg-fila__linha--pouco' : ''}">
+      <th scope="row" class="vg-fila__nome">${equipe ? 'Média da equipe' : `<span class="vg-colab-rotulo">${celulaNomeColaborador(c.colaborador)}</span>`}</th>
+      <td class="vg-fila__num">${equipe ? avaliacoes : numDrill(avaliacoes, patchPessoa, tituloPessoa)}</td>
+      <td class="vg-fila__num${abaixo(p) ? ' vg-fila__num--alerta' : ''}">${equipe ? nota : numDrill(nota, patchPessoa, tituloPessoa)}</td>
+      ${faixaCel(faixa)}${pior}
+    </tr>`;
   };
-  elMedia.innerHTML = legendaFaixas(v => nf2.format(v * ESCALA_NOVA_COLABORADOR / 100)) + avisoDestaque() +
-    '<div class="vg-barras" role="list">' + info.lista.map(c => linha(c.colaborador, c, false)).join('') +
-    (info.equipe ? '<div class="vg-barras__separador" aria-hidden="true"></div>' + linha('Média da equipe', info.equipe, true) : '') + '</div>' +
+  elMedia.innerHTML = legenda + avisoDestaque() +
+    `<div class="vg-matriz-wrap"><table class="vg-fila vg-fila--compacta vg-quadro">
+      <thead><tr><th scope="col" class="vg-fila__nome">Colaborador</th><th scope="col">Avaliações</th><th scope="col">Nota média (0–4)</th><th scope="col" class="vg-fila__txt">Faixa</th><th scope="col" class="vg-fila__txt">Critério mais baixo (0–100)</th></tr></thead>
+      <tbody>${info.lista.map(c => linha1(c, false)).join('')}</tbody>
+      ${info.equipe ? `<tfoot>${linha1(info.equipe, true)}</tfoot>` : ''}
+    </table></div>` +
     (pouco ? `<p class="vg-card__apoio vg-nota-rodape">Linhas esmaecidas: menos de ${MIN_AVALIACOES_COLABORADOR} avaliações no período — leia com cautela.</p>` : '') + rodape;
 
-  // ---- Gráfico 2: média por critério e colaborador (matriz com cor por faixa, nota 0-100) ----
-  const nomes = info.nomesCriterios.length ? info.nomesCriterios : ((info.lista[0] && info.lista[0].criterios) || []).map(c => c.criterio);
-  const celula = (c, nome, rotuloLinha) => {
+  // ---- Quadro 2: média por critério e colaborador (0-100) ----
+  const celula = (c, nome, rotuloLinha, pessoa) => {
     const item = (c.criterios || []).find(x => x.criterio === nome);
     const qtd = item ? num(item.quantidade) : 0;
     if (!item || item.media == null || qtd === 0) {
-      return `<td class="vg-matriz__cel vg-matriz__cel--nd" title="${escapeHtml(rotuloLinha + ' · ' + nome)}: critério não aplicável nos atendimentos do período">—</td>`;
+      return `<td class="vg-fila__num vg-fila__num--nd" title="${escapeHtml(rotuloLinha + ' · ' + nome)}: critério não aplicável nos atendimentos do período">—</td>`;
     }
     const valor = num(item.media);
     const faixa = faixaDePct(valor);
     const poucas = qtd < MIN_AVALIACOES_CRITERIO;
-    return `<td class="vg-matriz__cel vg-matriz__cel--${faixa.chave}${poucas ? ' vg-matriz__cel--pouco' : ''}"
-        title="${escapeHtml(rotuloLinha + ' · ' + nome)}: ${nf1.format(valor)} de 100 · ${escapeHtml(faixa.rotulo)} · ${nf.format(qtd)} ${qtd === 1 ? 'avaliação' : 'avaliações'}${poucas ? ' (poucas)' : ''}">${nf1.format(valor)}</td>`;
+    const titulo = `${rotuloLinha} · ${nome}: ${nf1.format(valor)} de 100 (${faixa.rotulo}) em ${nf.format(qtd)} ${qtd === 1 ? 'avaliação' : 'avaliações'}${poucas ? ', poucas' : ''} — clique para ver os atendimentos que não atenderam o critério`;
+    const patch = Object.assign({ criterio: nome, criterioComponente: 'humano' }, pessoa ? { colaborador: pessoa } : {});
+    return `<td class="vg-fila__num${abaixo(valor) ? ' vg-fila__num--alerta' : ''}${poucas ? ' vg-fila__num--pouco' : ''}">${numDrill(nf.format(Math.round(valor)), patch, titulo)}</td>`;
   };
   const poucoCrit = info.lista.concat(info.equipe ? [info.equipe] : []).some(c => (c.criterios || []).some(x => x.media != null && num(x.quantidade) > 0 && num(x.quantidade) < MIN_AVALIACOES_CRITERIO));
-  elCriterios.innerHTML = legendaFaixas(v => nf.format(v)) + avisoDestaque() +
-    `<div class="vg-matriz-wrap"><table class="vg-matriz">
-      <thead><tr><th scope="col" class="vg-matriz__nome">Colaborador</th>${nomes.map(n => `<th scope="col">${escapeHtml(n)}</th>`).join('')}</tr></thead>
-      <tbody>${info.lista.map(c => `<tr class="${dest === c.colaborador ? 'is-destaque' : ''}"><th scope="row" class="vg-matriz__nome"><span class="vg-colab-rotulo">${celulaNomeColaborador(c.colaborador)}</span><small>${nf.format(num(c.avaliacoes))} aval.</small></th>${nomes.map(n => celula(c, n, c.colaborador)).join('')}</tr>`).join('')}</tbody>
-      ${info.equipe ? `<tfoot><tr><th scope="row" class="vg-matriz__nome"><span>Média da equipe</span><small>${nf.format(num(info.equipe.avaliacoes))} aval.</small></th>${nomes.map(n => celula(info.equipe, n, 'Média da equipe')).join('')}</tr></tfoot>` : ''}
+  elCriterios.innerHTML = `<p class="vg-card__apoio vg-quadro-legenda"><span class="vg-quadro-legenda__alerta">Em destaque</span>: abaixo de ${LIMITE_DESTAQUE} (faixa Crítica).</p>` + avisoDestaque() +
+    `<div class="vg-matriz-wrap"><table class="vg-fila vg-quadro">
+      <thead><tr><th scope="col" class="vg-fila__nome">Colaborador</th>${nomes.map(n => `<th scope="col">${escapeHtml(n)}</th>`).join('')}</tr></thead>
+      <tbody>${info.lista.map(c => `<tr class="${dest === c.colaborador ? 'is-destaque' : ''}"><th scope="row" class="vg-fila__nome"><span class="vg-colab-rotulo">${celulaNomeColaborador(c.colaborador)}</span><small>${nf.format(num(c.avaliacoes))} aval.</small></th>${nomes.map(n => celula(c, n, c.colaborador, c.colaborador)).join('')}</tr>`).join('')}</tbody>
+      ${info.equipe ? `<tfoot><tr><th scope="row" class="vg-fila__nome">Média da equipe<small>${nf.format(num(info.equipe.avaliacoes))} aval.</small></th>${nomes.map(n => celula(info.equipe, n, 'Média da equipe', null)).join('')}</tr></tfoot>` : ''}
     </table></div>` +
     (poucoCrit ? `<p class="vg-card__apoio vg-nota-rodape">Valores em itálico: menos de ${MIN_AVALIACOES_CRITERIO} avaliações no critério — leia com cautela. Passe o mouse sobre um valor para ver a quantidade.</p>` : '');
 }
@@ -1445,6 +1547,22 @@ function blocoCriterios(titulo, criterios, criterioEmFoco) {
 
 function celulaSinais(item) {
   const chips = [];
+  // Sinais da fila de conversas (só quando a lista vem do filtro da fila).
+  const f = item.fila;
+  let trechoFila = '';
+  if (f) {
+    if (f.prioridade === 'critica' || f.prioridade === 'alta') chips.push(`<span class="ae-badge ae-badge--${f.prioridade === 'critica' ? 'erro' : 'alerta'}">prioridade ${escapeHtml(ROTULO_PRIORIDADE[f.prioridade].toLowerCase())}</span>`);
+    const hs = num(f.horas_sem_resposta);
+    const espera = hs >= 48 ? nf.format(Math.round(hs / 24)) + ' d' : nf.format(Math.round(hs)) + ' h';
+    if (f.aguardando) chips.push(`<span class="ae-badge ae-badge--alerta" title="${escapeHtml(horasLegiveis(f.horas_sem_resposta))} desde a 1ª mensagem do cliente sem resposta">espera ${espera}</span>`);
+    else chips.push('<span class="ae-badge ae-badge--ok">respondido</span>');
+    if (num(f.msgs_cliente_aguardando) >= 3) chips.push(`<span class="ae-badge ae-badge--alerta" title="mensagens do cliente sem resposta">${nf.format(num(f.msgs_cliente_aguardando))} msgs</span>`);
+    if (f.risco_alto) chips.push('<span class="ae-badge ae-badge--erro">risco alto</span>');
+    if (f.irritacao && !f.insatisfacao) chips.push('<span class="ae-badge ae-badge--alerta">irritação</span>');
+    if (f.trecho_evidencia && (f.risco_alto || f.irritacao)) trechoFila = `<p class="vg-prio__trecho">“${escapeHtml(f.trecho_evidencia)}”</p>`;
+    const neg = linkNegocio(f.deal_id);
+    if (neg) trechoFila += `<p class="vg-prio__links"><a href="${neg}" target="_blank" rel="noopener">Negócio ↗</a></p>`;
+  }
   if (item.falha_critica) chips.push(`<span class="ae-badge ae-badge--erro">${escapeHtml(item.falha_critica)}</span>`);
   if (item.sem_resposta_60min) chips.push('<span class="ae-badge ae-badge--alerta">+1h sem resposta</span>');
   if (item.janela_2h) chips.push('<span class="ae-badge ae-badge--alerta">janela ≤2h</span>');
@@ -1467,8 +1585,8 @@ function celulaSinais(item) {
   }
   const criterios = grupos.filter(Boolean).join('');
 
-  if (!chips.length && !criterios) return '<span class="vg-vazio-celula">—</span>';
-  return (chips.length ? '<div class="vg-sinais">' + chips.join('') + '</div>' : '') + criterios;
+  if (!chips.length && !criterios && !trechoFila) return '<span class="vg-vazio-celula">—</span>';
+  return (chips.length ? '<div class="vg-sinais">' + chips.join('') + '</div>' : '') + trechoFila + criterios;
 }
 
 function celulaFeedback(item) {
@@ -1485,7 +1603,8 @@ function renderizarTabela(dados) {
   pintarColgroup();
   $('tabela-cabecalho').innerHTML = '<tr>' + cols.map(c => `<th>${escapeHtml(c)}</th>`).join('') + '</tr>';
   $('tabela-meta').textContent = (num(dados.total) ? nf.format(num(dados.total)) + ' no filtro atual' : '') +
-    (dados.recorte === 'alertas_agora' ? (num(dados.total) ? ' · ' : '') + 'alertas ativos agora (o período não se aplica)' : '');
+    (dados.recorte === 'alertas_agora' ? (num(dados.total) ? ' · ' : '') + 'alertas ativos agora (o período não se aplica)' : '') +
+    (dados.recorte === 'fila_agora' ? (num(dados.total) ? ' · ' : '') + 'fila de conversas agora, da maior espera para a menor (o período não se aplica)' : '');
 
   if (!dados.itens || !dados.itens.length) {
     $('tabela-corpo').innerHTML = `<tr><td colspan="${cols.length}">${blocoVazio('Nenhum atendimento encontrado', 'Nenhum atendimento nesse período com esses filtros. Amplie o período ou remova um sinal.')}</td></tr>`;
@@ -1563,7 +1682,9 @@ function parametrosFiltro() {
     ...(estado.departamento === 'sucesso_cliente' && estado.filtroFalhaColaborador ? { falha_colaborador: estado.filtroFalhaColaborador } : {}),
     ...(temFiltroCriterio() ? { criterio_resultado: estado.filtroCriterioResultado } : {}),
     ...(estado.filtroTipoAtendimento ? { tipo_atendimento: estado.filtroTipoAtendimento } : {}),
-    ...(estado.filtroMotivoTransferencia ? { motivo_transferencia: estado.filtroMotivoTransferencia } : {})
+    ...(estado.filtroMotivoTransferencia ? { motivo_transferencia: estado.filtroMotivoTransferencia } : {}),
+    ...(estado.departamento === 'sucesso_cliente' && estado.filtroFila ? { fila: estado.filtroFila.tipo } : {}),
+    ...(estado.departamento === 'sucesso_cliente' && estado.filtroFila && estado.filtroFila.colaborador ? { fila_colaborador: estado.filtroFila.colaborador } : {})
   };
 }
 
@@ -1877,6 +1998,10 @@ function atualizarResumoFiltros() {
     pilulas.push(`<span class="vg-pilula">Transferência: <b>${escapeHtml(estado.filtroMotivoTransferencia)}</b>
       <button class="vg-pilula__x" type="button" data-limpar="motivo-transferencia" aria-label="Remover filtro de transferência">×</button></span>`);
   }
+  if (estado.departamento === 'sucesso_cliente' && estado.filtroFila) {
+    pilulas.push(`<span class="vg-pilula vg-pilula--agora">Fila agora: <b>${escapeHtml(ROTULOS_FILA[estado.filtroFila.tipo] || estado.filtroFila.tipo)}</b>${estado.filtroFila.colaborador ? ' · <b>' + escapeHtml(estado.filtroFila.colaborador) + '</b>' : ' · time'}
+      <button class="vg-pilula__x" type="button" data-limpar="fila" aria-label="Remover filtro da fila">×</button></span>`);
+  }
   if (estado.filtroFaixa) {
     pilulas.push(`<span class="vg-pilula">Faixa: <b>${escapeHtml(estado.filtroFaixa.rotulo)}</b>
       <button class="vg-pilula__x" type="button" data-limpar="faixa" aria-label="Remover filtro de faixa">×</button></span>`);
@@ -1939,6 +2064,7 @@ function irParaAtendimentos(patch) {
   estado.filtroTipoAtendimento = null;
   estado.filtroMotivoTransferencia = null;
   estado.filtroFaixa = null;
+  estado.filtroFila = null;
   // KPIs "agora" (janela oficial, sem resposta +1h) contam todo atendimento em
   // aberto, sem status nem avaliação: o drill-down replica esse recorte.
   if (patch.sinal && SINAIS_AGORA.indexOf(patch.sinal) !== -1) {
@@ -1954,6 +2080,21 @@ function irParaAtendimentos(patch) {
   else if (patch.criterio) estado.filtroCriterio = patch.criterio;
   if (patch.tipoAtendimento) estado.filtroTipoAtendimento = patch.tipoAtendimento;
   if (patch.motivoTransferencia) estado.filtroMotivoTransferencia = patch.motivoTransferencia;
+  // Fila de conversas: mesmo recorte do bloco "Agora" — todas as conversas do
+  // time (ou da pessoa), avaliadas ou não, de qualquer status, sem período.
+  if (patch.fila && ROTULOS_FILA[patch.fila]) {
+    estado.filtroFila = { tipo: patch.fila, colaborador: patch.filaColaborador ? nomeDoTime(patch.filaColaborador) : null };
+    estado.status = 'todos';
+    estado.avaliado = 'todos';
+    estado.colaborador = null;
+    estado.colaboradorNome = null;
+    estado.componente = 'ambos';
+  }
+  // Colaborador do time (gráficos de Qualidade): atendimentos auditados da pessoa.
+  if (patch.colaborador && nomeDoTime(patch.colaborador)) {
+    estado.colaboradorNome = nomeDoTime(patch.colaborador);
+    estado.colaborador = 'colaboradores';
+  }
   estado.pagina = 1;
   sincronizarSelectsFiltro();
   atualizarResumoFiltros();
@@ -2302,6 +2443,7 @@ function selecionarDepartamento(departamento) {
   estado.filtroTipoAtendimento = null;
   estado.filtroMotivoTransferencia = null;
   estado.filtroFaixa = null;
+  estado.filtroFila = null;
   estado.componente = 'ambos';
   estado.dados = null;
   estado.pagina = 1;
@@ -2432,6 +2574,7 @@ function ligarNavegacao() {
     if (qual === 'tipo-atendimento' || qual === 'tudo') estado.filtroTipoAtendimento = null;
     if (qual === 'motivo-transferencia' || qual === 'tudo') estado.filtroMotivoTransferencia = null;
     if (qual === 'faixa' || qual === 'tudo') estado.filtroFaixa = null;
+    if (qual === 'fila' || qual === 'tudo') estado.filtroFila = null;
     if (qual === 'componente' || qual === 'tudo') { estado.componente = 'ambos'; $('filtro-componente').value = 'ambos'; }
     if (qual === 'tudo') Object.keys(estado.sinais).forEach(k => { estado.sinais[k] = false; });
     if (qual.indexOf('sinal:') === 0) estado.sinais[qual.split(':')[1]] = false;
