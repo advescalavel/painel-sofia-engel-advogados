@@ -1422,3 +1422,87 @@ button.vg-kpi:hover { border-color: var(--ae-border-strong); }
 .tem-destaque .vg-matriz tbody tr:not(.is-destaque) > * { opacity: .35; }
 .vg-matriz tbody tr.is-destaque > th { background: var(--ae-pink-soft); border-radius: var(--ae-radius-sm); }
 .vg-matriz tbody tr.is-destaque > td { outline: 2px solid var(--ae-pink-line); }
+
+/* =========================================================================
+   10. Fila de conversas e "O que priorizar" (Visão geral — Sucesso do Cliente)
+   Mesmos tokens das seções 8 e 9; nenhuma cor nova.
+   ========================================================================= */
+.vg-kpis.vg-kpis--agrupado.vg-kpis--empilhado { grid-template-columns: 1fr; }
+.vg-kpi-grupo--agora .vg-kpi-grupo__cards--agora > .vg-kpi {
+  border-color: var(--ae-pink-line);
+  background: linear-gradient(180deg, var(--ae-pink-soft), var(--ae-surface) 75%);
+}
+.vg-link.vg-link--topo { margin: 0 0 0 auto; }
+
+/* Quadro por colaborador */
+.vg-fila {
+  width: 100%;
+  min-width: 820px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+}
+.vg-fila thead th {
+  padding: 4px 8px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: right;
+  vertical-align: bottom;
+  color: var(--ae-text-soft);
+  border-bottom: 1px solid var(--ae-border);
+}
+.vg-fila th.vg-fila__nome { text-align: left; }
+.vg-fila tbody tr { border-bottom: 1px solid var(--ae-border); }
+.vg-fila tbody tr:hover { background: var(--ae-surface-2); }
+.vg-fila .vg-fila__nome {
+  position: sticky; left: 0; z-index: 1;
+  min-width: 160px;
+  padding: 7px 10px 7px 2px;
+  background: var(--ae-surface);
+  text-align: left;
+  font-weight: 500;
+}
+.vg-fila tbody tr:hover .vg-fila__nome { background: var(--ae-surface-2); }
+.vg-fila__pessoa {
+  appearance: none; border: 0; background: transparent; padding: 0;
+  font: inherit; font-weight: 600; color: var(--ae-text); cursor: pointer; text-align: left;
+}
+.vg-fila__pessoa span { color: var(--ae-pink-ink); font-size: 11px; }
+.vg-fila__pessoa:hover, .vg-fila__pessoa:focus-visible { color: var(--ae-pink-ink); outline: none; text-decoration: underline; }
+.vg-fila__num { padding: 7px 8px; text-align: right; color: var(--ae-text); }
+.vg-fila__num--alerta { color: var(--ae-pink-ink); font-weight: 700; }
+.vg-fila tfoot th, .vg-fila tfoot td { padding-top: 9px; font-weight: 700; border-top: 2px solid var(--ae-border-strong); }
+
+/* O que priorizar */
+.vg-prio-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 16px; }
+.vg-prio-grupo { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.vg-prio-grupo > header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--ae-border); }
+.vg-prio-grupo > header b { font-size: 13.5px; color: var(--ae-text); }
+.vg-prio-grupo > header span { font-size: 11.5px; color: var(--ae-text-faint); }
+.vg-prio-grupo ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.vg-prio {
+  display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start;
+  padding: 9px 11px;
+  border: 1px solid var(--ae-border);
+  border-radius: var(--ae-radius-sm);
+  background: var(--ae-surface);
+}
+.vg-prio--critica { border-color: var(--ae-pink-line); box-shadow: inset 3px 0 0 var(--vg-faixa-critico); }
+.vg-prio--alta { box-shadow: inset 3px 0 0 var(--vg-faixa-regular); }
+.vg-prio__selo {
+  display: inline-block; padding: 2px 7px; border-radius: var(--ae-radius-pill);
+  font-size: 10.5px; font-weight: 700; letter-spacing: .02em;
+  background: var(--ae-surface-2); color: var(--ae-text-soft);
+}
+.vg-prio--critica .vg-prio__selo { background: var(--ae-magic-pink); color: #FFFFFF; }
+.vg-prio__corpo { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.vg-prio__corpo p { margin: 0; }
+.vg-prio__titulo { display: flex; flex-direction: column; gap: 1px; }
+.vg-prio__titulo b { font-size: 13px; color: var(--ae-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vg-prio__titulo span { font-size: 11.5px; color: var(--ae-text-faint); }
+.vg-prio__trecho { font-size: 12px; font-style: italic; color: var(--ae-text-soft); line-height: 1.4; overflow-wrap: anywhere; }
+.vg-prio__links { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; }
+.vg-prio__links a { font-weight: 600; color: var(--ae-pink-ink); text-decoration: none; }
+.vg-prio__links a:hover { text-decoration: underline; }
+.vg-prio__links span { color: var(--ae-text-faint); }
