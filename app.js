@@ -68,15 +68,23 @@ const nf2 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFr
 
 // Nota do COLABORADOR (Sucesso do Cliente). Metodologia nova: 0 a 4 (escala_score = 4), 2 casas decimais.
 // Avaliações antigas seguem em 0-100 (escala_score = 100) e não são recalculadas. A nota da IA é sempre 0-100.
-// Time de Sucesso do Cliente: os únicos colaboradores exibidos nos gráficos de qualidade e nas opções do
-// filtro Responsável. Manter igual a TIME_SUCESSO_CLIENTE do workflow da API (métricas e atendimentos).
-const TIME_SUCESSO_CLIENTE = ['Ana Bueno', 'Isabella Almeida', 'Jackson Santos', 'Juliana Lopes Miranda',
-  'Marianna Martins', 'Matheus Lang', 'Matheus Rodrigues', 'Rafaela Espósito'];
+// Time de Sucesso do Cliente: os únicos colaboradores exibidos na Visão geral (fila, prioridades e
+// qualidade) e nas opções do filtro Responsável = colaboradores do Relatório diário individual +
+// Giovana Campêlo e Ana Manosso. Quem RECEBE o relatório é configurado no workflow do relatório,
+// não aqui. Manter igual a TIME_SUCESSO_CLIENTE do workflow da API (métricas e atendimentos).
+const TIME_SUCESSO_CLIENTE = ['Ana Bueno', 'Ana Manosso', 'Giovana Campêlo', 'Isabella Almeida',
+  'Julia Lang', 'Juliana Miranda', 'Matheus Rodrigues', 'Rafaela Espósito'];
+// Outras grafias do mesmo colaborador que aparecem nos dados (nome antigo no Bitrix, sem acento).
+const VARIANTES_NOME = { 'juliana lopes miranda': 'Juliana Miranda', 'giovana campelo': 'Giovana Campêlo', 'rafaela esposito': 'Rafaela Espósito' };
 const porNome = (a, b) => String(a).localeCompare(String(b), 'pt-BR', { sensitivity: 'base' });
 function nomeDoTime(nome) {
   const n = String(nome || '').trim().toLowerCase();
-  return TIME_SUCESSO_CLIENTE.find(t => t.toLowerCase() === n) || null;
+  return TIME_SUCESSO_CLIENTE.find(t => t.toLowerCase() === n) || VARIANTES_NOME[n] || null;
 }
+// Links do Bitrix24 da Engel (negócio e conversa no Contact Center).
+const PORTAL_BITRIX = 'https://engeladvogados.bitrix24.com.br';
+const linkNegocio = (id) => id ? `${PORTAL_BITRIX}/crm/deal/details/${encodeURIComponent(id)}/` : null;
+const linkConversa = (chatId) => chatId ? `${PORTAL_BITRIX}/online/?IM_DIALOG=chat${encodeURIComponent(chatId)}` : null;
 const ESCALA_NOVA_COLABORADOR = 4;
 function escalaDaNota(escala) { return Number(escala) === ESCALA_NOVA_COLABORADOR ? ESCALA_NOVA_COLABORADOR : 100; }
 function pctDaNota(valor, escala) { return Math.max(0, Math.min(100, num(valor) / escalaDaNota(escala) * 100)); }
@@ -786,8 +794,6 @@ function ocultarBlocosVazios(container) {
 
 function pintarVisaoSucesso(dados) {
   const k = dados.kpis || {};
-  const serie = dados.serie || [];
-  const gran = dados.granularidade;
 
   const falhaLista = (dados.falha_critica || []).filter(f => !semFalhaCritica(f.motivo));
   let totalFalhasIa = num(k.falhas_ia);
@@ -799,7 +805,6 @@ function pintarVisaoSucesso(dados) {
   const totalClassificados = classif ? FAIXAS_CLASSIFICACAO.reduce((acc, f) => acc + somaCampo(classif, f.chave), 0) : num(k.avaliados);
   const faixaCritica = FAIXAS_CLASSIFICACAO[0];
   const drillCritico = { faixa: { rotulo: faixaCritica.rotulo + ' (' + faixaCritica.min + '–' + faixaCritica.max + ')', min: faixaCritica.min, max: faixaCritica.max } };
-  const riscosAgora = num(k.janela_2h_agora) + num(k.sem_resposta_60min_agora);
 
   // ---------------------------------------------------------------- KPIs
   const refPeriodo = estado.periodoRotulo + (estado.baseData === 'conclusao' ? ' · por data de conclusão' : ' · por data de criação');
@@ -842,72 +847,89 @@ function pintarVisaoSucesso(dados) {
     })
   ].join('');
 
-  const cardAgora = `<div class="vg-kpi vg-kpi--agora${riscosAgora > 0 ? ' vg-kpi--alerta' : ''}">
-      <div class="vg-kpi__topo"><span class="vg-kpi__rotulo">Riscos operacionais ativos</span></div>
-      <span class="vg-kpi__valor">${nf.format(riscosAgora)}</span>
-      <div class="vg-agora__linhas">
-        <button class="vg-agora__linha" type="button" ${drillAttr({ sinal: 'janela_2h' })}>
-          <span>Janela de 24h encerrando</span><b>${nf.format(num(k.janela_2h_agora))}</b>
-        </button>
-        <button class="vg-agora__linha" type="button" ${drillAttr({ sinal: 'sem_resposta_60min' })}>
-          <span>Sem resposta há +1h</span><b>${nf.format(num(k.sem_resposta_60min_agora))}</b>
-        </button>
-      </div>
-      <button class="vg-link" type="button" data-rolar="riscos">ver riscos operacionais ↓</button>
-    </div>`;
+  // "Agora": fila de conversas do time (mesma leitura do painel de Pós-venda), independe do período.
+  const fila = dados.fila_operacao || null;
+  const r = (fila && fila.resumo) || {};
+  const h = (v) => v == null ? '—' : nf.format(Math.round(num(v))) + ' h';
+  const cardsAgora = fila ? [
+    cardKpi({
+      rotulo: 'Conversas ativas',
+      valor: nf.format(num(r.ativas)),
+      apoio: 'abertas e com mensagem nos últimos ' + nf.format(num(fila.janela_dias) || 30) + ' dias'
+    }),
+    cardKpi({
+      rotulo: 'Aguardando a equipe',
+      valor: nf.format(num(r.aguardando)),
+      alerta: num(r.aguardando) > 0,
+      apoio: num(r.ativas) ? nf1.format(pct(num(r.aguardando), num(r.ativas))) + '% das ativas · última mensagem é do cliente' : 'última mensagem é do cliente'
+    }),
+    cardKpi({
+      rotulo: 'Tempo médio sem resposta',
+      valor: h(r.media_horas_sem_resposta),
+      apoio: 'mediana ' + h(r.mediana_horas_sem_resposta) + ' · horas corridas'
+    }),
+    cardKpi({
+      rotulo: 'Sem resposta há +24 h',
+      valor: nf.format(num(r.mais_24h)),
+      alerta: num(r.mais_24h) > 0,
+      apoio: nf.format(num(r.mais_168h)) + ' há mais de 7 dias'
+    }),
+    cardKpi({
+      rotulo: 'Clientes irritados ou insatisfeitos',
+      valor: nf.format(num(r.irritados)),
+      alerta: num(r.irritados) > 0,
+      apoio: plural(num(r.risco_alto), 'com risco alto', 'com risco alto') + ' (OAB, Procon, Reclame Aqui…)'
+    }),
+    cardKpi({
+      rotulo: 'Casos críticos',
+      valor: nf.format(num(r.criticas)),
+      alerta: num(r.criticas) > 0,
+      apoio: '+ ' + plural(num(r.altas), 'de prioridade alta', 'de prioridade alta')
+    })
+  ].join('') : '';
 
   const kpis = $('kpis-visao');
-  kpis.className = 'vg-kpis vg-kpis--agrupado';
+  kpis.className = 'vg-kpis vg-kpis--agrupado' + (fila ? ' vg-kpis--empilhado' : '');
   kpis.innerHTML = `<div class="vg-kpi-grupo">
       <div class="vg-kpi-grupo__topo"><span class="vg-kpi-grupo__rotulo">No período</span><span class="vg-kpi-grupo__ref">${escapeHtml(refPeriodo)}</span></div>
       <div class="vg-kpi-grupo__cards">${cardsPeriodo}</div>
-    </div>
+    </div>` + (fila ? `
     <div class="vg-kpi-grupo vg-kpi-grupo--agora">
-      <div class="vg-kpi-grupo__topo"><span class="vg-kpi-grupo__rotulo"><i class="vg-pulso" aria-hidden="true"></i>Agora</span><span class="vg-kpi-grupo__ref">independe do período</span></div>
-      ${cardAgora}
-    </div>`;
+      <div class="vg-kpi-grupo__topo"><span class="vg-kpi-grupo__rotulo"><i class="vg-pulso" aria-hidden="true"></i>Agora · fila de conversas</span><span class="vg-kpi-grupo__ref">independe do período · ${escapeHtml(estado.colaboradorNome || 'time de Sucesso do Cliente')} · atualizado às ${fila.gerado_em ? hf.format(new Date(fila.gerado_em)) : '—'}</span>
+      <button class="vg-link vg-link--topo" type="button" data-rolar="fila">ver quadro e prioridades ↓</button></div>
+      <div class="vg-kpi-grupo__cards vg-kpi-grupo__cards--agora">${cardsAgora}</div>
+    </div>` : '');
 
-  // ------------------------------------------------------------- Gráficos
+  // ------------------------------------------------------------- Blocos
   const tipos = dados.tipos_atendimento || [];
   const temNotaTipo = tipos.some(t => t.nota_media != null);
-  const camposAlerta = ['alertas_janela_24h', 'alertas_sem_resposta', 'alertas_insatisfacao'];
-  const temHistAlertas = temAlgumCampo(serie, camposAlerta);
-
   const colabQ = dados.colaboradores_qualidade || null;
   const infoColab = infoQualidadeColaboradores(colabQ);
 
   $('graficos-visao').className = 'vg-graficos vg-graficos--blocos';
   $('graficos-visao').innerHTML =
+    blocoVisao('fila', 'Fila agora, por colaborador', 'quem tem cliente esperando e há quanto tempo — clique no nome para abrir os atendimentos auditados da pessoa',
+      cardGrafico('g-fila-quadro', 'Quadro por colaborador', 'conversas ativas do time; horas corridas desde a 1ª mensagem do cliente ainda sem resposta', true) +
+      cardGrafico('g-fila-tempo', 'Tempo médio sem resposta', 'média em horas das conversas aguardando a equipe, com a quantidade ao lado', true),
+      'vg-bloco--risco', 'agora') +
+    blocoVisao('prioridades', 'O que priorizar', 'casos críticos e de prioridade alta de cada colaborador, com o trecho do cliente que gerou o alerta e os atalhos para o Bitrix24',
+      '<div class="vg-card vg-card--largo"><div id="g-prioridades"></div></div>', 'vg-bloco--risco', 'agora') +
     blocoVisao('qualidade', 'Qualidade', 'como cada colaborador do time de Sucesso do Cliente se sai no geral e em cada critério — só humanos, metodologia nova (nota de 0 a 4)',
-      cardGrafico('g-colab-media', 'Média geral de avaliação por colaborador', 'nota de 0 a 4, em ordem alfabética; a cor segue a faixa gerencial. Clique no nome para destacar; ↗ abre os atendimentos auditados da pessoa', true) +
-      cardGrafico('g-colab-criterios', 'Média por critério e colaborador', 'nota de 0 a 100 em cada critério — critério não aplicável aparece como “—”, nunca como zero', true) +
-      cardGrafico('g-falhas', 'Motivos de falha crítica', 'quantidade por motivo')) +
-    blocoVisao('diagnostico', 'Diagnóstico', 'onde estão os problemas',
+      cardGrafico('g-colab-media', 'Média geral de avaliação por colaborador', 'nota de 0 a 4; a cor segue a faixa gerencial. Clique no nome para destacar; ↗ abre os atendimentos auditados da pessoa', true) +
+      cardGrafico('g-colab-criterios', 'Média por critério e colaborador', 'nota de 0 a 100 em cada critério — critério não aplicável aparece como “—”, nunca como zero', true)) +
+    blocoVisao('diagnostico', 'Diagnóstico da IA', 'onde a Sofia erra ou transfere — no período',
+      cardGrafico('g-falhas', 'Motivos de falha crítica', 'quantidade por motivo') +
       cardGrafico('g-tipos', temNotaTipo ? 'Efetividade por tipo de atendimento' : 'Tipos de atendimento',
         temNotaTipo ? 'nota média por tipo, do pior para o melhor, com o volume ao lado' : 'andamento processual, dúvidas gerais e golpe do falso advogado') +
-      cardGrafico('g-transferencia', 'Motivos de transferência', 'quantidade por motivo')) +
-    blocoVisao('riscos', 'Riscos operacionais', 'situações que pedem atenção da equipe — separadas do histórico de qualidade',
-      cardGrafico('g-alertas', 'Alertas operacionais por tipo',
-        temHistAlertas ? 'ocorrências no período — clique para ver os atendimentos' : 'janela e sem resposta refletem o momento atual; os demais, o período') +
-      cardGrafico('g-alertas-evolucao', 'Evolução dos alertas', 'alertas disparados ao longo do período', false, notaGranularidade(dados)),
-      'vg-bloco--risco', 'agora + período') +
-    blocoVisao('acao', 'Onde agir', 'pontos de atenção derivados dos filtros atuais — cada um abre a evidência',
-      '<div class="vg-card vg-card--largo"><div id="g-acoes"></div></div>');
+      cardGrafico('g-transferencia', 'Motivos de transferência', 'quantidade por motivo'));
 
-  // Qualidade dos colaboradores (dados do endpoint de métricas: colaboradores_qualidade)
+  pintarFila(fila);
   pintarQualidadeColaboradores(colabQ, infoColab);
-
-  // Critérios da IA seguem alimentando "Onde agir" (pior critério), sem gráfico próprio.
-  const criterios = (dados.criterios || []).map(c => Object.assign({}, c, {
-    rotulo: (estado.componente === 'ambos' && c.componente) ? (c.componente === 'humano' ? 'Humano · ' : 'IA · ') + c.criterio : c.criterio
-  }));
 
   graficoBarrasH('g-falhas', falhaLista, 'motivo', 'quantidade', {
     cor: 'var(--ae-serie-7)',
     aoClicarItem: (d) => irParaAtendimentos({ motivoFalha: d.motivo })
   });
-
-  // Diagnóstico
   if (temNotaTipo) {
     graficoBarrasH('g-tipos', tipos, 'tipo', 'nota_media', {
       ignorarNulos: true,
@@ -930,49 +952,124 @@ function pintarVisaoSucesso(dados) {
     aoClicarItem: (d) => irParaAtendimentos({ motivoTransferencia: d.motivo })
   });
 
-  // Riscos operacionais
-  const somaSerie = (campo) => somaCampo(serie, campo);
-  const alertas = [
-    {
-      tipo: 'Janela de 24h encerrando' + (temHistAlertas ? '' : ' (agora)'),
-      quantidade: temHistAlertas ? somaSerie('alertas_janela_24h') : num(k.janela_2h_agora),
-      patch: { sinal: 'janela_2h' }
-    },
-    {
-      tipo: 'Sem resposta há +1h' + (temHistAlertas ? '' : ' (agora)'),
-      quantidade: temHistAlertas ? somaSerie('alertas_sem_resposta') : num(k.sem_resposta_60min_agora),
-      patch: { sinal: 'sem_resposta_60min' }
-    },
-    {
-      tipo: 'Cliente insatisfeito',
-      quantidade: temHistAlertas ? somaSerie('alertas_insatisfacao') : num(k.clientes_insatisfeitos),
-      patch: { sinal: 'insatisfacao' }
-    },
-    {
-      tipo: 'Transferido e não atendido',
-      quantidade: num(k.transferidos_sem_atendimento),
-      patch: { status: 'transferido_sem_atendimento' }
-    }
-  ];
-  graficoBarrasH('g-alertas', alertas, 'tipo', 'quantidade', {
-    cor: 'var(--ae-serie-1)',
-    semParticipacao: true,
-    mensagemVazio: ['Nenhum alerta operacional', 'Sem janela encerrando, cliente sem resposta, insatisfação ou transferência sem atendimento nos filtros atuais.'],
-    aoClicarItem: (d) => irParaAtendimentos(d.patch)
-  });
-
-  graficoLinha('g-alertas-evolucao', serie, [
-    { chave: 'alertas_janela_24h', rotulo: 'Janela de 24h', cor: 'var(--ae-serie-3)', somar: true, formato: 'int' },
-    { chave: 'alertas_sem_resposta', rotulo: 'Sem resposta', cor: 'var(--ae-serie-1)', somar: true, formato: 'int' },
-    { chave: 'alertas_insatisfacao', rotulo: 'Cliente insatisfeito', cor: 'var(--ae-serie-7)', somar: true, formato: 'int' }
-  ], gran, {
-    mensagemVazio: ['Histórico de alertas indisponível', 'A evolução aparece assim que a Supervisora enviar os alertas disparados por dia.']
-  });
-
-  // Onde agir
-  pintarAcoesSucesso({ k, criterios, falhaLista, tipos, temNotaTipo, criticos, drillCritico });
-
   ocultarBlocosVazios($('graficos-visao'));
+}
+
+// -----------------------------------------------------------------------------
+// Fila de conversas (Visão geral de Sucesso do Cliente)
+//
+// Lê `fila_operacao` do endpoint de métricas:
+//   { gerado_em, janela_dias, resumo: {...},
+//     por_colaborador: [{ colaborador, ativas, aguardando, media_horas_sem_resposta,
+//       mediana_horas_sem_resposta, maior_espera_horas, mais_24h, mais_168h,
+//       irritados, risco_alto, criticas, altas }],
+//     prioridades: [{ session_id, chat_id, deal_id, cliente, colaborador, prioridade,
+//       horas_sem_resposta, aguardando, risco_alto, irritacao, trecho_evidencia, ultima_msg_cliente }] }
+// Prioridade (mesma régua do painel de Pós-venda): risco alto 40 · irritação 20 ·
+// espera 24h 5 / 72h 15 / 7d 20 / 30d 25 · 3+ mensagens sem resposta 5.
+// Crítica ≥ 50 · Alta ≥ 30. Nada é recalculado aqui.
+// -----------------------------------------------------------------------------
+const PRIORIDADES_POR_COLABORADOR = 5;
+const ROTULO_PRIORIDADE = { critica: 'Crítica', alta: 'Alta', media: 'Média', baixa: 'Baixa' };
+
+function horasLegiveis(v) {
+  if (v == null) return '—';
+  const n = num(v);
+  return n >= 48 ? nf.format(Math.round(n)) + ' h (' + nf1.format(n / 24) + ' d)' : nf.format(Math.round(n)) + ' h';
+}
+
+function pintarFila(fila) {
+  const elQuadro = $('g-fila-quadro');
+  const elTempo = $('g-fila-tempo');
+  const elPrio = $('g-prioridades');
+  if (!elQuadro || !elPrio) return;
+
+  if (!fila) {
+    const vazio = blocoVazio('Fila indisponível', 'A API ainda não devolve a fila de conversas (fila_operacao). Publique a versão nova do workflow da API do painel.');
+    elQuadro.innerHTML = vazio;
+    elTempo.closest('.vg-card').hidden = true;
+    elPrio.innerHTML = vazio;
+    return;
+  }
+
+  const lista = (fila.por_colaborador || []).filter(c => nomeDoTime(c.colaborador));
+  const cel = (v, alerta) => `<td class="vg-fila__num${alerta && num(v) > 0 ? ' vg-fila__num--alerta' : ''}">${v == null ? '—' : nf.format(Math.round(num(v)))}</td>`;
+  const soma = (campo) => lista.reduce((a, c) => a + num(c[campo]), 0);
+  if (!lista.length) {
+    elQuadro.innerHTML = blocoVazio('Nenhuma conversa ativa', 'O time não tem conversas abertas com mensagem nos últimos 30 dias.');
+  } else {
+    elQuadro.innerHTML = `<div class="vg-matriz-wrap"><table class="vg-fila">
+      <thead><tr>
+        <th scope="col" class="vg-fila__nome">Colaborador</th>
+        <th scope="col">Ativas</th><th scope="col">Aguardando</th>
+        <th scope="col" title="média das horas sem resposta das conversas aguardando; em destaque a partir de 72 h">Média sem resposta (h)</th>
+        <th scope="col">Maior espera (h)</th><th scope="col">+24 h</th><th scope="col">+7 dias</th>
+        <th scope="col" title="insatisfação detectada pela Supervisora ou termos de irritação na mensagem do cliente">Irritados</th>
+        <th scope="col" title="OAB, Procon, Reclame Aqui, consumidor.gov, troca de advogado">Risco alto</th>
+        <th scope="col">Críticos</th><th scope="col">Alta</th>
+      </tr></thead>
+      <tbody>${lista.map(c => `<tr>
+        <th scope="row" class="vg-fila__nome"><button class="vg-fila__pessoa" type="button" data-ver-atend="${escapeHtml(c.colaborador)}" title="ver os atendimentos auditados de ${escapeHtml(c.colaborador)}">${escapeHtml(c.colaborador)} <span aria-hidden="true">↗</span></button></th>
+        ${cel(c.ativas)}${cel(c.aguardando)}${cel(c.media_horas_sem_resposta, num(c.media_horas_sem_resposta) >= 72)}${cel(c.maior_espera_horas, num(c.maior_espera_horas) >= 168)}
+        ${cel(c.mais_24h)}${cel(c.mais_168h, true)}${cel(c.irritados)}${cel(c.risco_alto, true)}${cel(c.criticas, true)}${cel(c.altas)}
+      </tr>`).join('')}</tbody>
+      ${lista.length > 1 ? `<tfoot><tr><th scope="row" class="vg-fila__nome">Time</th>
+        ${cel(soma('ativas'))}${cel(soma('aguardando'))}${cel(fila.resumo && fila.resumo.media_horas_sem_resposta)}<td class="vg-fila__num">—</td>
+        ${cel(soma('mais_24h'))}${cel(soma('mais_168h'))}${cel(soma('irritados'))}${cel(soma('risco_alto'))}${cel(soma('criticas'))}${cel(soma('altas'))}</tr></tfoot>` : ''}
+    </table></div>
+    <p class="vg-card__apoio vg-nota-rodape">Fonte: conversas de Sucesso do Cliente abertas no Supabase com mensagem nos últimos 30 dias. Avisos automáticos (“irei cuidar do seu atendimento”, encerramento) não contam como resposta. Os números podem diferir do Contact Center do Bitrix24, que considera o status da conversa e o funil do negócio.</p>`;
+  }
+
+  graficoBarrasH(elTempo, lista.filter(c => num(c.aguardando) > 0), 'colaborador', 'media_horas_sem_resposta', {
+    ignorarNulos: true,
+    formatador: v => nf.format(Math.round(v)) + ' h',
+    campoSecundario: 'aguardando',
+    formatadorSecundario: v => nf.format(num(v)) + ' aguardando',
+    corPorValor: v => v >= 168 ? 'var(--vg-faixa-critico)' : v >= 24 ? 'var(--vg-faixa-regular)' : 'var(--ae-serie-4)',
+    mensagemVazio: ['Ninguém aguardando resposta', 'Nenhuma conversa do time está com a última mensagem do cliente.'],
+    aoClicarItem: (d) => verAtendimentosDoColaborador(d.colaborador)
+  });
+
+  // ---- O que priorizar: até 5 casos por colaborador, na ordem do quadro ----
+  const prio = (fila.prioridades || []).filter(p => nomeDoTime(p.colaborador));
+  if (!prio.length) {
+    elPrio.innerHTML = blocoVazio('Nenhum caso crítico ou de prioridade alta', 'Sem sinais de risco, irritação ou espera longa nas conversas ativas do time.');
+    return;
+  }
+  const ordemNomes = lista.map(c => c.colaborador);
+  const grupos = {};
+  prio.forEach(p => { const n = nomeDoTime(p.colaborador); (grupos[n] = grupos[n] || []).push(p); });
+  const nomes = Object.keys(grupos).sort((a, b) => {
+    const ca = grupos[a].filter(p => p.prioridade === 'critica').length, cb = grupos[b].filter(p => p.prioridade === 'critica').length;
+    return cb - ca || grupos[b].length - grupos[a].length || ordemNomes.indexOf(a) - ordemNomes.indexOf(b);
+  });
+  const caso = (p) => {
+    const sinais = [];
+    if (p.risco_alto) sinais.push('risco alto');
+    if (p.irritacao) sinais.push(p.insatisfacao ? 'insatisfação' : 'irritação');
+    if (num(p.msgs_cliente_aguardando) >= 3) sinais.push(nf.format(num(p.msgs_cliente_aguardando)) + ' mensagens sem resposta');
+    const espera = p.aguardando ? horasLegiveis(p.horas_sem_resposta) + ' sem resposta' : 'já respondido — acompanhar';
+    const trecho = p.trecho_evidencia || p.ultima_msg_cliente;
+    const neg = linkNegocio(p.deal_id), conv = linkConversa(p.chat_id);
+    return `<li class="vg-prio vg-prio--${escapeHtml(p.prioridade)}">
+      <span class="vg-prio__selo">${escapeHtml(ROTULO_PRIORIDADE[p.prioridade] || p.prioridade)}</span>
+      <div class="vg-prio__corpo">
+        <p class="vg-prio__titulo"><b>${escapeHtml(String(p.cliente || 'Cliente sem nome').replace(/\s+/g, ' '))}</b><span>${escapeHtml(espera)}${sinais.length ? ' · ' + escapeHtml(sinais.join(' · ')) : ''}</span></p>
+        ${trecho ? `<p class="vg-prio__trecho">“${escapeHtml(trecho)}${String(trecho).length >= 180 ? '…' : ''}”</p>` : ''}
+        <p class="vg-prio__links">${conv ? `<a href="${conv}" target="_blank" rel="noopener">Conversa ↗</a>` : ''}${neg ? `<a href="${neg}" target="_blank" rel="noopener">Negócio ↗</a>` : '<span>sem negócio vinculado</span>'}</p>
+      </div>
+    </li>`;
+  };
+  elPrio.innerHTML = '<div class="vg-prio-grade">' + nomes.map(n => {
+    const itens = grupos[n];
+    const crit = itens.filter(p => p.prioridade === 'critica').length;
+    return `<section class="vg-prio-grupo">
+      <header><b>${escapeHtml(n)}</b><span>${crit ? plural(crit, 'crítico', 'críticos') + ' · ' : ''}${plural(itens.length - crit, 'alta', 'altas')}</span></header>
+      <ol>${itens.slice(0, PRIORIDADES_POR_COLABORADOR).map(caso).join('')}</ol>
+      ${itens.length > PRIORIDADES_POR_COLABORADOR ? `<p class="vg-card__apoio">+ ${plural(itens.length - PRIORIDADES_POR_COLABORADOR, 'outro caso', 'outros casos')} — a lista mostra os ${PRIORIDADES_POR_COLABORADOR} de maior prioridade</p>` : ''}
+    </section>`;
+  }).join('') + '</div>' +
+  '<p class="vg-card__apoio vg-nota-rodape">Sinais por palavra-chave na mensagem do cliente (OAB, Procon, Reclame Aqui, consumidor.gov, troca de advogado; descaso, absurdo, “ninguém responde”…) e insatisfação detectada pela Supervisora. Confira sempre o trecho antes de agir.</p>';
 }
 
 // -----------------------------------------------------------------------------
@@ -1145,47 +1242,6 @@ function ligarGraficosColaboradores() {
     const dst = e.target.closest('[data-destacar]');
     if (dst) destacarColaborador(dst.dataset.destacar);
   });
-}
-
-function pintarAcoesSucesso({ k, criterios, falhaLista, tipos, temNotaTipo, criticos, drillCritico }) {
-  const acoes = [];
-
-  if (num(k.sem_resposta_60min_agora) > 0) {
-    acoes.push({ alto: true, texto: plural(num(k.sem_resposta_60min_agora), 'cliente aguardando resposta há mais de 1h', 'clientes aguardando resposta há mais de 1h'), apoio: 'agora', patch: { sinal: 'sem_resposta_60min' } });
-  }
-  if (num(k.janela_2h_agora) > 0) {
-    acoes.push({ alto: true, texto: plural(num(k.janela_2h_agora), 'conversa com a janela de 24h encerrando', 'conversas com a janela de 24h encerrando'), apoio: 'agora · 2h ou menos', patch: { sinal: 'janela_2h' } });
-  }
-  if (num(criticos) > 0) {
-    acoes.push({ alto: true, texto: plural(num(criticos), 'atendimento na faixa crítica', 'atendimentos na faixa crítica'), apoio: 'nota 0–49 no período', patch: drillCritico });
-  }
-  if (num(k.transferidos_sem_atendimento) > 0) {
-    acoes.push({ texto: plural(num(k.transferidos_sem_atendimento), 'transferência sem atendimento humano', 'transferências sem atendimento humano'), apoio: 'no período', patch: { status: 'transferido_sem_atendimento' } });
-  }
-  const piorCriterio = (criterios || []).filter(c => c.taxa_aprovacao_pct != null).sort((a, b) => num(a.taxa_aprovacao_pct) - num(b.taxa_aprovacao_pct))[0];
-  if (piorCriterio && num(piorCriterio.taxa_aprovacao_pct) < 100) {
-    acoes.push({ alto: num(piorCriterio.taxa_aprovacao_pct) < LIMITE_CRITERIO_OK, texto: 'Critério com pior desempenho: ' + piorCriterio.rotulo, apoio: nf1.format(num(piorCriterio.taxa_aprovacao_pct)) + '% de aprovação', patch: { criterio: piorCriterio.criterio, criterioComponente: piorCriterio.componente } });
-  }
-  const topFalha = maiorPor(falhaLista, 'quantidade');
-  if (topFalha && num(topFalha.quantidade) > 0) {
-    acoes.push({ texto: 'Falha crítica mais frequente: ' + topFalha.motivo, apoio: plural(num(topFalha.quantidade), 'ocorrência', 'ocorrências'), patch: { motivoFalha: topFalha.motivo } });
-  }
-  if (temNotaTipo) {
-    const piorTipo = (tipos || []).filter(t => t.nota_media != null).sort((a, b) => num(a.nota_media) - num(b.nota_media))[0];
-    if (piorTipo) acoes.push({ texto: 'Tipo de atendimento com menor nota: ' + piorTipo.tipo, apoio: 'nota média ' + nf.format(Math.round(num(piorTipo.nota_media))), patch: { tipoAtendimento: piorTipo.tipo } });
-  }
-
-  const el = $('g-acoes');
-  if (!acoes.length) {
-    el.innerHTML = blocoVazio('Nenhum ponto de atenção', 'Sem riscos ativos, atendimentos críticos ou falhas nos filtros atuais.');
-    return;
-  }
-  acoes.sort((a, b) => (b.alto ? 1 : 0) - (a.alto ? 1 : 0));
-  el.innerHTML = '<div class="vg-acoes-lista">' + acoes.slice(0, 6).map(a => `<button class="vg-acao${a.alto ? ' vg-acao--alto' : ''}" type="button" ${drillAttr(a.patch)}>
-      <span class="vg-acao__marca" aria-hidden="true"></span>
-      <span class="vg-acao__texto"><b>${escapeHtml(a.texto)}</b><span>${escapeHtml(a.apoio || '')}</span></span>
-      <span class="vg-acao__ir">ver atendimentos →</span>
-    </button>`).join('') + '</div>';
 }
 
 // =============================================================================
