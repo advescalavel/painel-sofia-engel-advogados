@@ -327,7 +327,57 @@ window.VigiaDemo = (function () {
     return lista;
   }
 
+  // Filtro da fila de conversas (drill-down do bloco "Agora"): mesmo recorte e
+  // mesma contagem do quadro por colaborador, ordenado pela espera.
+  var CAMPO_FILA = { ativas: 'ativas', aguardando: 'aguardando', mais_24h: 'mais_24h', mais_72h: 'mais_24h', mais_168h: 'mais_168h',
+    irritados: 'irritados', risco_alto: 'risco_alto', critica: 'criticas', alta: 'altas', critica_alta: null };
+  function atendimentosFila(params) {
+    var fila = filaOperacaoDemo(null);
+    var r = rng('fila-lista|' + params.fila);
+    var alvo = params.fila_colaborador || null;
+    var itens = [];
+    fila.por_colaborador.forEach(function (c, ci) {
+      if (alvo && c.colaborador !== alvo) return;
+      var prios = fila.prioridades.filter(function (p) {
+        return p.colaborador === c.colaborador && (params.fila === 'critica_alta' || params.fila === 'critica' && p.prioridade === 'critica' || params.fila === 'alta' && p.prioridade === 'alta');
+      });
+      var n = CAMPO_FILA[params.fila] ? c[CAMPO_FILA[params.fila]] : prios.length;
+      for (var j = 0; j < n; j++) {
+        var p = prios[j];
+        var minimo = params.fila === 'mais_168h' ? 168 : params.fila === 'mais_24h' ? 24 : params.fila === 'mais_72h' ? 72 : 1;
+        var aguardando = p ? p.aguardando : (params.fila === 'ativas' ? r(0, 100) < 50 : true);
+        var horas = p ? p.horas_sem_resposta : (aguardando ? r(minimo, Math.max(minimo + 10, 400)) : null);
+        var irr = p ? p.irritacao : (params.fila === 'irritados' || params.fila === 'risco_alto');
+        var risco = p ? p.risco_alto : params.fila === 'risco_alto';
+        var d = new Date(Date.now() - (horas || r(2, 200)) * 3600000 - r(1, 30) * 86400000);
+        itens.push({
+          session_id: p ? p.session_id : 'fila-' + ci + '-' + j, chat_id: p ? p.chat_id : String(860000 + ci * 100 + j),
+          contact_name: p ? p.cliente : NOMES[(ci * 7 + j) % NOMES.length], responsavel: c.colaborador, origem: 'colaboradores',
+          started_at: d.toISOString(), finished_at: null, status: 'em_andamento', tipo_atendimento: TIPOS_ATEND[j % 3],
+          score_efetividade: null, falha_critica: null, insatisfacao: false, feedbacks: { total: 0, ultimo: null },
+          fila: {
+            prioridade: p ? p.prioridade : (horas >= 168 ? 'media' : 'baixa'), aguardando: aguardando, horas_sem_resposta: horas,
+            msgs_cliente_aguardando: p ? p.msgs_cliente_aguardando : r(1, 3), risco_alto: risco, irritacao: irr, insatisfacao: false,
+            trecho_evidencia: p ? p.trecho_evidencia : (irr ? 'Isso é um absurdo, estou esperando retorno desde a semana passada.' : null),
+            deal_id: p ? p.deal_id : String(495000 + ci * 100 + j)
+          }
+        });
+      }
+    });
+    itens.sort(function (a, b) { return (b.fila.horas_sem_resposta || -1) - (a.fila.horas_sem_resposta || -1); });
+    var limite = Number(params.limite) || 25, pagina = Number(params.pagina) || 1;
+    return {
+      demo: true, total: itens.length, recorte: 'fila_agora',
+      contadores: { sem_resposta_60min: 0, falha_ia: 0, janela_2h: 0, com_feedback: 0, insatisfacao: 0 },
+      opcoes_filtro: { criterios_ia: CRITERIOS_SC, criterios_colaborador: CRITERIOS_HUMANO,
+        falhas_ia: FALHAS_SC.map(function (m) { return { motivo: m, quantidade: 0 }; }),
+        falhas_colaborador: FALHAS_COLAB.map(function (m) { return { motivo: m, quantidade: 0 }; }) },
+      itens: itens.slice((pagina - 1) * limite, pagina * limite)
+    };
+  }
+
   function atendimentos(agente, params) {
+    if (agente === 'sucesso' && params.fila && params.fila in CAMPO_FILA) return atendimentosFila(params);
     var r = rng(agente + '|lista');
     var isSC = agente === 'sucesso';
     var itens = [];
